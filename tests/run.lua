@@ -217,6 +217,19 @@ GL.cdb.spec = "DEMO"
 local firstWand = T.Item("first-wand", { name = "Wand", equipLoc = "INVTYPE_RANGEDRIGHT", classID = 2, subclassID = 19, stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 25 } })
 local rw = rate(firstWand)
 check("warlock 35 without a wand: a first wand is an upgrade", rw.gain.total > 1, pct(rw))
+-- a dagger for the staff: never with an empty off hand; paired with an off hand it is a real choice
+T.equipped[16] = T.Item("wl-staff", { name = "Staff", equipLoc = "INVTYPE_2HWEAPON", classID = 2, subclassID = 10,
+	stats = { ITEM_MOD_INTELLECT_SHORT = 8, ITEM_MOD_SPIRIT_SHORT = 8 } })
+local wlDagger = T.Item("wl-dagger", { name = "Dagger", equipLoc = "INVTYPE_WEAPON", classID = 2, subclassID = 15,
+	stats = { ITEM_MOD_INTELLECT_SHORT = 7, ITEM_MOD_SPIRIT_SHORT = 7 }, lines = { "Equip: Increases damage and healing done by magical spells and effects by up to 10." } })
+local orb = T.Item("wl-orb", { name = "Orb", equipLoc = "INVTYPE_HOLDABLE", classID = 4, subclassID = 0, stats = { ITEM_MOD_INTELLECT_SHORT = 6 } })
+local rd = rate(wlDagger)
+check("warlock with a staff: a dagger alone needs an off hand", not rd.ok and rd.reason == "hands", pct(rd))
+local ro = GL.Compare:Rate(orb)
+check("warlock with a staff: an off hand alone needs a one-hander", not ro.ok and ro.reason == "hands", pct(ro))
+local rp = GL.Compare:RatePair(GL.Items.Get(wlDagger), GL.Items.Get(orb), GL.Character:Get())
+check("warlock with a staff: dagger + orb replace the staff", rp.ok and #rp.with == 2 and rp.replaced[1].name == "Staff"
+	and rp.gain.total > 0.5, pct(rp))
 T.Reset({ level = 35, class = "PALADIN", className = "Paladin", stats = { 90, 50, 80, 60, 60 }, hp = 1500, mana = 1200, ap = 260, crit = 6, scrit = 5, armor = 2000, regen = 9 })
 GL.cdb.spec = "RET"
 T.equipped[16] = T.Item("2h-ret", { name = "2H", equipLoc = "INVTYPE_2HWEAPON", classID = 2, subclassID = 8, stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 30 } })

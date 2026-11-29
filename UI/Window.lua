@@ -553,6 +553,12 @@ local function FillHeader()
 	if f.inAH then f.scan:SetPoint("RIGHT", f.top, "RIGHT", -12, 0) else f.scan:SetPoint("RIGHT", f.close, "LEFT", -8, 0) end
 end
 
+-- an upgrade's name; a one-hander paired with an off hand from the scan shows both
+local function EntryName(e)
+	local off = e.res.offFromScan
+	return off and (e.item.name .. " + " .. off.name) or e.item.name
+end
+
 local function FillList()
 	local res = Results() or {}
 	local groups = GroupList()
@@ -579,7 +585,7 @@ local function FillList()
 			T.Color(r.slot, C.dim)
 			r.icon:Show(); r.icon:SetItem(e.item)
 			r.lvl:SetText(e.later and ("L" .. e.item.reqLevel) or "")
-			r.name:SetText(e.item.name)
+			r.name:SetText(EntryName(e))
 			SetGainText(r.gain, e)
 			r.price:SetWidth(40)
 			r.price:SetText(GL.MoneyShort(e.price))
@@ -722,7 +728,7 @@ local function FillDetail()
 		if c then
 			r:Show()
 			r.icon:SetItem(c.item)
-			r.name:SetText(c.item.name)
+			r.name:SetText(EntryName(c))
 			r.tag:SetText(c.later and ("Level " .. c.item.reqLevel) or "")
 			-- a second decimal where neighbours would otherwise look the same (+0.7% / +0.7%)
 			local two = false
@@ -863,7 +869,11 @@ local function FillDetail()
 	local notes = {}
 	if e.later then notes[#notes + 1] = T.Hex(C.warn) .. "Requires Level " .. e.item.reqLevel .. "|r" end
 	for _, it in ipairs(e.res.with or {}) do
-		if it ~= e.item then notes[#notes + 1] = "Paired with " .. it.name .. " from your bags." end
+		if it == e.res.offFromScan then
+			notes[#notes + 1] = "Paired with " .. it.name .. " from the Auction House. The price includes both."
+		elseif it ~= e.item then
+			notes[#notes + 1] = "Paired with " .. it.name .. " from your bags."
+		end
 	end
 	if e.item.effect then notes[#notes + 1] = "Special effects are not counted." end
 	if e.item.set then notes[#notes + 1] = "Set bonuses are not counted." end

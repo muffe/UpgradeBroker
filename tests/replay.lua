@@ -403,6 +403,11 @@ try(("ratings match the %s for %s"):format(rec.goldenSource or "game's", who), f
 				elseif same then
 					same = got[2] == want[2]
 				end
+				-- next to a two-hander, a one-hander with an empty other hand (or an off hand with no one-hander) is
+				-- no longer an option: the upgrade list pairs them from the scan instead
+				if not same and got[2] == "hands" and (want[2] == "slot" or (want[1] == "ok" and want[3] == 16)) then
+					same = true
+				end
 				if not same and not REBASELINE then
 					diff[#diff + 1] = ("%s: game %s %s, here %s %s"):format(link:match("%[(.-)%]") or k, tostring(want[1]),
 						tostring(want[2]), tostring(got[1]), tostring(got[2]))

@@ -385,6 +385,9 @@ function Scanner:Rate()
 	local total = #keys
 	-- queue: items to rate now; waitingFor: those the game is still loading, by item ID
 	local all, queue, qi, waitingFor, nWaiting = {}, keys, 0, {}, 0
+	-- one-handers that would replace your two-hander, and off hands for them: paired up in Split
+	local hands = { snap = who, main = {}, off = {} }
+	self.hands = hands
 	local maxPrice = GL.db.maxPrice
 	local stats = { priced = 0, missing = 0, unusable = {}, small = 0, upgrades = 0, near = {} }
 	-- false while the game is still loading the item
@@ -406,12 +409,18 @@ function Scanner:Rate()
 		elseif not within then
 			-- (not counted in /ub why, which is about the items within your limit)
 		elseif not res.ok then
-			stats.unusable[res.reason or "?"] = (stats.unusable[res.reason or "?"] or 0) + 1
+			if res.reason ~= "hands" then stats.unusable[res.reason or "?"] = (stats.unusable[res.reason or "?"] or 0) + 1 end
 		elseif not GL.Compare.IsUpgrade(res) then
 			stats.small = stats.small + 1
 			if res.gain and res.gain.total > 0 then
 				table.insert(stats.near, { link = link, gain = res.gain.total })
 			end
+		end
+		if res and res.reason == "hands" then
+			local it = res.item
+			local c = { link = link, key = key, item = it, price = price, later = (it.reqLevel or 0) > who.level }
+			if it.kind == "1h" or it.kind == "mh" then table.insert(hands.main, c) end
+			if GL.Compare.IsOffHand(who, it) then table.insert(hands.off, c) end
 		end
 		if res and GL.Compare.IsUpgrade(res) then
 			if within then stats.upgrades = stats.upgrades + 1 end
@@ -463,7 +472,8 @@ function Scanner:Rate()
 				nWaiting = nWaiting + 1
 			end
 		end
-		if qi < #queue then
+		-- then the one-handers for your two-hander, each with an off hand: in slices too
+		if qi < #queue or not self:PairHands(maxPrice, stop) then
 			SetState("rating", Progress())
 			C_Timer.After(0, step)
 			return
@@ -497,6 +507,9 @@ function Scanner:Rate()
 			for _, list in pairs(all) do
 				for n = #list, 1, -1 do if gone[list[n].key] then table.remove(list, n) end end
 			end
+			for _, list in pairs({ hands.main, hands.off }) do
+				for n = #list, 1, -1 do if gone[list[n].key] then table.remove(list, n) end end
+			end
 			for _, k in ipairs(more) do queue[#queue + 1] = k end
 			total = total + #more
 			Kick()
@@ -520,6 +533,64 @@ GL:On("GL_ITEM_LOADED", function(id)
 	if Scanner.current and Scanner.current.run == ratingRun then Scanner.current.Arrived(id) end
 end)
 
+-- A one-hander for the two-hander you wear only makes sense with something in the other hand: each one from
+-- the scan goes with the off hand that makes the pair strongest. Both must be within the limit for the pair to
+-- be; a pair costs both prices. Returns { within = {entries}, above = {entries} } for the Main Hand group.
+local PAIR_OFFHANDS = 3 -- the strongest off hands on their own; each one-hander is tried with each of them
+-- stop: a debugprofilestop() time; when it passes before every pair is rated, returns nil (call again, the
+-- rated pairs are kept).
+function Scanner:PairHands(maxPrice, stop)
+	local h = self.hands
+	local out = { within = {}, above = {} }
+	if not (h and #h.main > 0 and #h.off > 0) then return out end
+	local s, Model = h.snap, GL.Model
+	local x0 = Model.Calibrate(s).x0
+	local function late() return stop and debugprofilestop() > stop end
+	-- off hands ranked by what they add on their own (the stats; a shield's block)
+	for _, c in ipairs(h.off) do
+		if not c.solo then
+			if late() then return nil end
+			local it = c.item
+			local oh = (it.kind == "1h" or it.kind == "ohw") and GL.Character.Weapon(it) or false
+			c.solo = Model.Gain(s, Model.Apply(s, x0, { it }, {}, { oh = oh })).total
+		end
+	end
+	local function strongest(within)
+		local list = {}
+		for _, c in ipairs(h.off) do if not within or c.price <= maxPrice then list[#list + 1] = c end end
+		table.sort(list, function(a, b)
+			if a.later ~= b.later then return not a.later end
+			if a.solo ~= b.solo then return a.solo > b.solo end
+			return a.price < b.price
+		end)
+		for n = #list, PAIR_OFFHANDS + 1, -1 do list[n] = nil end
+		return list
+	end
+	local offWithin, offAny = strongest(true), strongest(false)
+	for _, m in ipairs(h.main) do
+		local within = m.price <= maxPrice
+		local best
+		for _, o in ipairs(within and #offWithin > 0 and offWithin or offAny) do
+			if o.key ~= m.key then
+				if late() and not GL.Compare:RatedPair(m.item, o.item, s) then return nil end
+				local res = GL.Compare:RatePair(m.item, o.item, s)
+				if not best or res.gain.total > best.gain.total then best = res end
+			end
+		end
+		if best and GL.Compare.IsUpgrade(best) then
+			local off = best.offFromScan
+			local o
+			for _, c in ipairs(h.off) do if c.item == off then o = c end end
+			local price = m.price + o.price
+			local into = (within and o.price <= maxPrice) and out.within or out.above
+			into[#into + 1] = { link = m.link, key = m.key, item = m.item, res = best, price = price,
+				gain = best.gain.total, perGold = best.gain.total / math.max(0.01, price / 10000),
+				later = m.later or o.later, offLink = o.link }
+		end
+	end
+	return out
+end
+
 -- Splits the rated upgrades by your max price: within it they make the list; above it they only fill slots
 -- with nothing within it, cheapest first. A new limit needs no new rating.
 function Scanner:Split()
@@ -531,6 +602,13 @@ function Scanner:Split()
 			local into = e.price <= maxPrice and out or above
 			into[g] = into[g] or {}
 			into[g][#into[g] + 1] = e
+		end
+	end
+	local paired = self:PairHands(maxPrice)
+	for into, list in pairs({ [out] = paired.within, [above] = paired.above }) do
+		for _, e in ipairs(list) do
+			into.MAINHAND = into.MAINHAND or {}
+			into.MAINHAND[#into.MAINHAND + 1] = e
 		end
 	end
 	for g in pairs(above) do if out[g] then above[g] = nil end end
@@ -586,7 +664,10 @@ end
 function Scanner:Drop(key)
 	local data = self:Data()
 	if data and key then data.items[key] = nil end
-	for _, list in pairs(self.all or {}) do
+	local lists = {}
+	for _, list in pairs(self.all or {}) do lists[#lists + 1] = list end
+	if self.hands then lists[#lists + 1] = self.hands.main; lists[#lists + 1] = self.hands.off end
+	for _, list in ipairs(lists) do
 		for k = #list, 1, -1 do if list[k].key == key then table.remove(list, k) end end
 	end
 	self:Split()

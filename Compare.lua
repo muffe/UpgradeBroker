@@ -137,8 +137,8 @@ local function Options(s, item)
 	end
 	if kind == "1h" or kind == "mh" then
 		if twoHanded then
-			-- swapping a two-hander for a one-hander: the best off hand from your bags goes with it
-			opt(16, { item }, { mh }, { mh = W(item), oh = false }, "Main Hand")
+			-- swapping a two-hander for a one-hander: an off hand from your bags goes with it (the upgrade list
+			-- also pairs it with one from the scan); a bare hand is no swap anyone makes
 			for _, other in ipairs(BagWeapons(s)) do
 				local ok = other.kind == "shield" or other.kind == "held"
 					or ((other.kind == "1h" or other.kind == "ohw") and s.canDualWield)
@@ -209,9 +209,40 @@ function Compare:Rate(link, s)
 			table.sort(list, function(a, b) return a.slot < b.slot end)
 			if #list > 1 then res.perSlot = list end
 		else
-			res.ok, res.reason = false, "slot"
+			-- a one-hander for a two-hander with nothing for the other hand (or the other way round)
+			local hands = item.slots and (item.slots[1] == 16 or item.slots[1] == 17) and s.equipped[16]
+				and s.equipped[16].kind == "2h"
+			res.ok, res.reason = false, hands and "hands" or "slot"
 		end
 	end
+	cache[key] = res
+	return res
+end
+
+-- Can this item go in the other hand next to a one-hander that replaces a two-hander?
+function Compare.IsOffHand(s, item)
+	local k = item.kind
+	return k == "shield" or k == "held" or ((k == "ohw" or k == "1h") and s.canDualWield)
+end
+
+-- The pair's result when it is rated already, else nil.
+function Compare:RatedPair(main, off, s)
+	return caches[s] and caches[s][main.link .. "+" .. off.link]
+end
+
+-- A one-hander and an off hand together for the two-hander you wear: a result like Rate's.
+function Compare:RatePair(main, off, s)
+	local cache = caches[s]
+	if not cache then cache = {}; caches[s] = cache end
+	local key = main.link .. "+" .. off.link
+	if cache[key] then return cache[key] end
+	local eq = s.equipped
+	local ohWeapon = (off.kind == "1h" or off.kind == "ohw") and W(off) or false
+	local weapons = { mh = W(main), oh = ohWeapon }
+	local replaced = { eq[16] }
+	local x = Model.Apply(s, Model.Calibrate(s).x0, { main, off }, replaced, weapons)
+	local res = { item = main, ok = true, snap = s, gain = Model.Gain(s, x), slot = 16, label = "Main Hand",
+		replaced = replaced, with = { main, off }, weapons = weapons, offFromScan = off }
 	cache[key] = res
 	return res
 end
@@ -370,6 +401,7 @@ local REASON_TEXT = {
 	armor = "wrong armor type",
 	weapon = "can't use this weapon",
 	slot = "can't equip with current gear",
+	hands = "needs an item for the other hand",
 	skill = "profession skill required",
 }
 
