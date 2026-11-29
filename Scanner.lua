@@ -537,15 +537,19 @@ end)
 -- the scan goes with the off hand that makes the pair strongest. Both must be within the limit for the pair to
 -- be; a pair costs both prices. Returns { within = {entries}, above = {entries} } for the Main Hand group.
 local PAIR_OFFHANDS = 3 -- the strongest off hands on their own; each one-hander is tried with each of them
--- stop: a debugprofilestop() time; when it passes before every pair is rated, returns nil (call again, the
--- rated pairs are kept).
+-- stop: a debugprofilestop() time; when it passes before every pair is rated, returns nil (call again: the rated
+-- pairs are kept with the candidates, and every call rates at least one, so a slow machine gets there too).
 function Scanner:PairHands(maxPrice, stop)
 	local h = self.hands
 	local out = { within = {}, above = {} }
 	if not (h and #h.main > 0 and #h.off > 0) then return out end
 	local s, Model = h.snap, GL.Model
 	local x0 = Model.Calibrate(s).x0
-	local function late() return stop and debugprofilestop() > stop end
+	local worked = false
+	local function late()
+		if not worked then worked = true return false end
+		return stop and debugprofilestop() > stop
+	end
 	-- off hands ranked by what they add on their own (the stats; a shield's block)
 	for _, c in ipairs(h.off) do
 		if not c.solo then
@@ -572,8 +576,13 @@ function Scanner:PairHands(maxPrice, stop)
 		local best
 		for _, o in ipairs(within and #offWithin > 0 and offWithin or offAny) do
 			if o.key ~= m.key then
-				if late() and not GL.Compare:RatedPair(m.item, o.item, s) then return nil end
-				local res = GL.Compare:RatePair(m.item, o.item, s)
+				m.paired = m.paired or {}
+				local res = m.paired[o.key]
+				if not res then
+					if late() then return nil end
+					res = GL.Compare:RatePair(m.item, o.item, s)
+					m.paired[o.key] = res
+				end
 				if not best or res.gain.total > best.gain.total then best = res end
 			end
 		end
@@ -589,6 +598,11 @@ function Scanner:PairHands(maxPrice, stop)
 		end
 	end
 	return out
+end
+
+-- The window closed: the pairs' ratings go (the list keeps the ones it shows); a new price limit rates them again.
+function Scanner:ForgetPairs()
+	for _, m in ipairs(self.hands and self.hands.main or {}) do m.paired = nil end
 end
 
 -- Splits the rated upgrades by your max price: within it they make the list; above it they only fill slots

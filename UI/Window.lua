@@ -468,6 +468,7 @@ local function Build()
 		end
 		-- the ratings of every scanned item; tooltips and bags rate the few they show again
 		GL.Compare:ClearCache()
+		Scanner:ForgetPairs()
 	end)
 end
 

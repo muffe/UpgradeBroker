@@ -70,7 +70,7 @@ STANDARD_TEXT_FONT = "font"
 hooksecurefunc = function(a, b, c) end
 time = os.time
 GetTime = os.clock
-debugprofilestop = function() return os.clock() * 1000 end
+debugprofilestop = function() return os.clock() * 1000 * (tonumber(os.getenv("SLOW")) or 1) end
 wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 tinsert = table.insert
 unpack = unpack or table.unpack

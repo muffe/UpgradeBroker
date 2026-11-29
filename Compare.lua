@@ -225,11 +225,6 @@ function Compare.IsOffHand(s, item)
 	return k == "shield" or k == "held" or ((k == "ohw" or k == "1h") and s.canDualWield)
 end
 
--- The pair's result when it is rated already, else nil.
-function Compare:RatedPair(main, off, s)
-	return caches[s] and caches[s][main.link .. "+" .. off.link]
-end
-
 -- A one-hander and an off hand together for the two-hander you wear: a result like Rate's.
 function Compare:RatePair(main, off, s)
 	local cache = caches[s]
