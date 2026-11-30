@@ -192,6 +192,27 @@ local fake = { class = "WARLOCK", classLocal = "Warlock", level = 35, name = "Al
 local alt = GL.Character.FromSaved(fake)
 check("alt with gear still loading is not rated", alt.incomplete and GL.Compare:Rate(shadowRobe, alt) == nil)
 
+-- an alt's learned weapon types decide, since its tooltips can't turn red for it
+local dagger = T.Item("alt-dagger", { name = "Dagger", equipLoc = "INVTYPE_WEAPON", classID = 2, subclassID = 15, stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 } })
+local staff = T.Item("alt-staff", { name = "Staff", equipLoc = "INVTYPE_2HWEAPON", classID = 2, subclassID = 10, stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10 } })
+fake.equipped, fake.weapons = {}, { [10] = true, [19] = true }
+alt = GL.Character.FromSaved(fake)
+local okD, whyD = GL.Compare.CanUse(alt, GL.Items.Get(dagger))
+check("alt without daggers learned can't use a dagger", not okD and whyD == "untrained", tostring(whyD))
+check("alt: an untrained weapon is rejected before its tooltip is read", GL.Compare.QuickReject(alt, dagger) == "untrained")
+check("alt with staves learned can use a staff", (GL.Compare.CanUse(alt, GL.Items.Get(staff))))
+fake.weapons = nil
+alt = GL.Character.FromSaved(fake)
+check("alt saved before weapons were read: only the class decides", (GL.Compare.CanUse(alt, GL.Items.Get(dagger))))
+
+-- the weapon types come from the proficiency spells and are saved with the character
+IsPlayerSpell = function(id) return id == 1180 or id == 5009 end
+local learned = GL.Character.WeaponSkills()
+check("learned weapon types read from proficiency spells", learned and learned[15] and learned[19] and not learned[10])
+IsPlayerSpell = function() return false end
+check("no proficiency known: no weapon check", GL.Character.WeaponSkills() == nil)
+IsPlayerSpell = nil
+
 -- casters spend mana while leveling, so Spirit shortens their rest
 T.Reset({ level = 30, class = "MAGE", className = "Mage", stats = { 25, 30, 60, 120, 110 }, hp = 900, mana = 2000, spAll = 20, scrit = 6, armor = 300, regen = 12 })
 GL.cdb.spec = "FROST"

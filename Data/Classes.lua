@@ -49,6 +49,10 @@ C.weapons = {
 	WARLOCK = set(7, 10, 15, 19),
 	DRUID   = set(4, 5, 6, 10, 13, 15),
 }
+-- The passive spell that teaches each weapon type: how the addon knows what a character has learned (WoW Forever's
+-- skill list holds only professions, and spell IDs don't depend on the client's language).
+C.proficiency = { [0] = 196, [1] = 197, [2] = 264, [3] = 266, [4] = 198, [5] = 199, [6] = 200, [7] = 201, [8] = 202,
+	[10] = 227, [13] = 15590, [15] = 1180, [16] = 2567, [18] = 5011, [19] = 5009 }
 C.armor = {
 	WARRIOR = set(1, 2, 3, 4, 6), PALADIN = set(1, 2, 3, 4, 6, 7), HUNTER = set(1, 2, 3), ROGUE = set(1, 2),
 	PRIEST = set(1), SHAMAN = set(1, 2, 3, 6, 9), MAGE = set(1), WARLOCK = set(1), DRUID = set(1, 2, 8),

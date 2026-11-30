@@ -38,6 +38,17 @@ function Character.Skills()
 	return found and out or nil
 end
 
+-- The weapon types you have learned: { [subclassID] = true }. nil when the client can't say.
+function Character.WeaponSkills()
+	local known = IsPlayerSpell or IsSpellKnown
+	if type(known) ~= "function" then return nil end
+	local out, found = {}, false
+	for sub, spell in pairs(GL.Classes.proficiency) do
+		if Call(known, spell) then out[sub] = true; found = true end
+	end
+	return found and out or nil
+end
+
 -- The spec: your choice, else the one the game says you are, else the class's first.
 -- The talent tree with the most points (1 to 3, in the game's order), or nil when the client can't say.
 -- WoW Forever keeps talents as trait groups (the same way RatingBuster reads them); older clients have
@@ -243,6 +254,7 @@ function Character:Build()
 	st.REGEN_OOC, st.REGEN_IC = ooc or 0, ic or 0
 
 	s.skills = Character.Skills()
+	s.weapons = Character.WeaponSkills()
 
 	-- what one more point of a primary stat gives you now
 	local conv = {}
@@ -302,6 +314,10 @@ function Character:Dump()
 	for name, rank in pairs(s.talents or {}) do talents[#talents + 1] = ("%s %d"):format(name, rank) end
 	table.sort(talents)
 	GL:Print("talents: " .. (#talents > 0 and table.concat(talents, ", ") or "none read"))
+	local weapons = {}
+	for sub in pairs(s.weapons or {}) do weapons[#weapons + 1] = Call(GetItemSubClassInfo, 2, sub) or tostring(sub) end
+	table.sort(weapons)
+	GL:Print("weapons: " .. (#weapons > 0 and table.concat(weapons, ", ") or "none read"))
 	local m = GL.Model.Evaluate(s, GL.Model.FromSnapshot(s))
 	GL:Print(("model: dmg %.1f surv %.0f sus %.0f"):format(m.dmg, m.surv, m.sus))
 end
@@ -343,7 +359,7 @@ function Character:Save()
 		-- this character's own choices win; one made from another character is kept until it sets its own
 		-- the spec this character plays now; a pick made for it from another character ends with this login
 		specKey = s.spec.key, spec = nil, mode = GL.cdb.mode or old.mode, stats = Copy(s.stats), conv = Copy(s.conv),
-		talents = s.talents and Copy(s.talents), canDualWield = s.canDualWield, skills = s.skills, equipped = {}, bagWeapons = Character.BagWeaponLinks() }
+		talents = s.talents and Copy(s.talents), canDualWield = s.canDualWield, skills = s.skills, weapons = s.weapons, equipped = {}, bagWeapons = Character.BagWeaponLinks() }
 	for slot, item in pairs(s.equipped) do d.equipped[slot] = item.link end
 	realm[name] = d
 end
@@ -408,7 +424,7 @@ function Character.FromSaved(d)
 		mode = d.mode or (d.level >= 60 and "endgame" or "level"), equipped = {}, incomplete = false,
 		isAlt = true, altName = d.name, stats = Copy(d.stats), conv = Copy(d.conv), canDualWield = d.canDualWield,
 		talents = d.talents and Copy(d.talents),
-		bagWeaponLinks = d.bagWeapons or {}, skills = d.skills }
+		bagWeaponLinks = d.bagWeapons or {}, skills = d.skills, weapons = d.weapons }
 	for slot, link in pairs(d.equipped or {}) do
 		local item = GL.Items.Get(link)
 		if item then s.equipped[tonumber(slot) or slot] = item else s.incomplete = true end

@@ -39,6 +39,8 @@ local function TypeOK(s, classID, sub, equipLoc, wearLevel)
 		end
 	elseif classID == 2 then
 		if not C.weapons[s.class][sub or -1] then return false, "weapon" end
+		-- a saved character's tooltip can't turn red for it, so its learned weapon types decide
+		if s.isAlt and s.weapons and C.proficiency[sub] and not s.weapons[sub] then return false, "untrained" end
 		if equipLoc == "INVTYPE_WEAPONOFFHAND" and not s.canDualWield then return false, "weapon" end
 	end
 	return true
@@ -395,6 +397,7 @@ local REASON_TEXT = {
 	level = "level too high",
 	armor = "wrong armor type",
 	weapon = "can't use this weapon",
+	untrained = "weapon skill not learned",
 	slot = "can't equip with current gear",
 	hands = "needs an item for the other hand",
 	skill = "profession skill required",
