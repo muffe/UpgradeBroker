@@ -14,7 +14,7 @@ stops  = 3 s x (health lost / max health + mana spent / max mana)
 gain   = (time per kill before / after) x (effective health after / before) ^ 0.05 - 1
 ```
 
-- **health lost** = mob DPS x (1 - your armor reduction) x (1 - avoidance) x pet share x fight.
+- **health lost** = mob DPS x 1.2 (outdoor enemies, hotfix 2026-12-01) x (1 - your armor reduction) x (1 - avoidance) x pet share x fight.
 - **mana spent** = mana per second of casting your rotation x share of the fight spent casting x fight, minus
   regeneration while fighting and while walking.
 - **your damage per second** in absolute numbers comes from the part with a real size (auto attacks, auto shot or
@@ -31,7 +31,7 @@ gain   = (time per kill before / after) x (effective health after / before) ^ 0.
 |---|---|---|
 | Mob health, DPS before armor, armor, armor constant, levels 1-60 | e.g. level 35: 1586 HP, 28.26 DPS, 1387 armor, 3375 | `ExpectedStat` (ContentSetID 0), wago.tools build 1.60.1.71139 (2026-11-25, unchanged since 71037). Level 60 row matches wowsims/forever `base_stats_auto_gen.go` |
 | Armor reduction | armor / (armor + 400 + 85 x level) | `ExpectedStat.ArmorConstant` (same numbers) |
-| Food and water per second by required level | e.g. level 35: 46.4 HP/s, 66.4 mana/s | ItemEffect + SpellEffect auras 84/85, wago.tools; same totals as Classic Era |
+| Food and water per second by required level | e.g. level 35: 46.4 HP/s, 66.4 mana/s, then x 1.25 | ItemEffect + SpellEffect auras 84/85, wago.tools; same totals as Classic Era. The 2026-12-01 hotfix adds 25 % on the server |
 | Filler rank per level: base damage, mana, cast time, spell power coefficient | e.g. Shadow Bolt at 35: 84 dmg, 160 mana, 3.0 s, 0.857 | SpellLevels, SpellPower, SpellCastTimes, SpellEffect, wago.tools. Forever cut base damage of most fillers to 50-90 % of Classic Era (Shadow Bolt 84 vs 160 at 35) |
 | Damage over time per level: ticks, duration, spell damage coefficient, mana, cast time | e.g. level 38: Corruption 6 x 28 over 18 s, 120 % (20 % a tick), 160 mana, 2 s cast; Bane of Agony 12 x 21 over 24 s, 160 %, 130 mana; Immolate 64 + 5 x 19 over 15 s, 20 % + 65 % | SpellEffect (periodic auras), SpellDuration, SpellPower, SpellCastTimes, wago.tools. Ticks can crit (wowsims/forever `warlock/corruption.go`) |
 | Spirit mana regeneration | 6.25 + Spirit / 8 per second | wowsims/forever `sim/core/mana.go` (no level term); the game's own value is used when the client reports it |
@@ -40,7 +40,7 @@ gain   = (time per kill before / after) x (effective health after / before) ^ 0.
 | Spell penetration | bonus damage P / (P + 8 x level + 19), none under 1 % | wowsims/forever `sim/core/spell_resistances.go`, measured (EV-0142) |
 | Talents in the rotation | Siphon Life only with the talent; Improved Corruption takes 0.4 s a rank off Corruption's cast | ranks from the client |
 | Talents that turn one stat into another | Champion of the Light, Mental Dexterity, Mental Quickness, Careful Aim, Spiritual Guidance, Arcane Charges, Cat Form | talent rows as wowsims/forever reads them; ranks from the client |
-| What pets take from you | demons: 17 % of spell damage as attack power, Demonic Brand 0.078 x spell damage; hunter pets: 10 % of attack power, your crit, hit and expertise; hawks: 80 % of (ranged AP + 14 x main-hand dps) | wowsims/forever `sim/warlock/pets.go`, `sim/hunter/pets.go`, `summon_hawk.go` |
+| What pets take from you | demons: 17 % of spell damage as attack power, Demonic Brand 0.078 x spell damage; hunter pets: 10 % of attack power, your crit, hit and expertise; hawks: 80 % of (ranged AP + 14 x main-hand dps) with the pet's whole crit | wowsims/forever `sim/warlock/pets.go`, `sim/hunter/pets.go`, `summon_hawk.go` |
 | Feral paw | the weapon's dps at the form's speed (cat 1.0, bear 2.5) | wowsims/forever `sim/druid/forms.go` (EV-0041) |
 
 Generator: `tools/gen_leveling.py` (CSV exports from wago.tools).

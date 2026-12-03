@@ -60,6 +60,11 @@ function Model.Creature(level)
 	return 4365 * level / 60, 60 * level / 60, 3566 * level / 60, 400 + 85 * level
 end
 
+-- Hotfix 2026-12-01, on the server (not in the game tables): outdoor enemies deal 20 % more damage, food
+-- restores 25 % more health and water 25 % more mana.
+Model.OUTDOOR_DAMAGE = 1.2
+Model.FOOD_BONUS = 1.25
+
 -- What food or water of your level restores per second.
 local function Band(list, level)
 	local v = list[1][2]
@@ -326,7 +331,8 @@ end
 --     Demonic Brand each branded hit adds (level - 26) x 1.5 + 15.5 + 0.078 x your spell damage of the brand's
 --     school (Fire for the Imp, Shadow for the others)
 --   hunter pets: 10% of your higher attack power, your higher crit, your hit and expertise (hunter/pets.go); with
---     Summon Hawk about 3 hawks, each 80% of (ranged attack power + 14 x main-hand dps) at 60 per dps
+--     Summon Hawk about 3 hawks, each 80% of (ranged attack power + 14 x main-hand dps) at 60 per dps, with the
+--     pet's whole crit (hotfix 2026-11-25; hunter/summon_hawk.go)
 -- The pet's own damage is a share of a mob of your level's (ExpectedStat; estimates: 0.6 for a demon, 1.25 for
 -- a happy hunter pet). Only the ratio to what it inherits matters: Calibrate scales the part to its share.
 function Model.PetDPS(s, x, ctx)
@@ -351,7 +357,7 @@ function Model.PetDPS(s, x, ctx)
 		local dps = (1.25 * mobDPS + 0.1 * max(x.AP or 0, x.RAP or 0) / 14) * land * (1 + crit / 100)
 		if c.hawk and L >= 25 then
 			local mh = x.mh and x.mh.dps or 0.5
-			dps = dps + 3 * (0.153 * mobDPS + 0.8 * ((x.RAP or 0) + 14 * mh) / 60) * land * (1 + crit / 200)
+			dps = dps + 3 * (0.153 * mobDPS + 0.8 * ((x.RAP or 0) + 14 * mh) / 60) * land * (1 + crit / 100)
 		end
 		return dps
 	end
@@ -591,6 +597,7 @@ end
 function Model.LevelCycle(s, x, n)
 	local L = s.level
 	local hp, mobDPS, mobArmor, armorK = Model.Creature(L)
+	mobDPS = mobDPS * Model.OUTDOOR_DAMAGE
 	local cal = s.calib
 	local spec = s.spec
 	local comps = Model.Comps(s)
@@ -640,7 +647,8 @@ function Model.LevelCycle(s, x, n)
 		manaSpent = math.max(0, manaSpent - (x.REGEN_IC or 0) * fight - (x.REGEN_OOC or 0) * Model.TRAVEL)
 	end
 
-	local food, drink = Band(GL.LevelingData.food, L), Band(GL.LevelingData.drink, L)
+	local food = Band(GL.LevelingData.food, L) * Model.FOOD_BONUS
+	local drink = Band(GL.LevelingData.drink, L) * Model.FOOD_BONUS
 	local rest
 	if spec.lifeTap then
 		-- Life Tap turns health into mana, not back: health needs food, the total needs both

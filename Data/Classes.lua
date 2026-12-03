@@ -31,7 +31,7 @@ function C.CritScale(level)
 end
 
 C.MANA_PER_INT = 15
-C.HEALTH_PER_STA = 10
+C.HEALTH_PER_STA = 15 -- health per Stamina above the first 20 (hotfix 2026-12-01, was 10)
 C.MANA_PER_SPI = 1 / 8 -- mana per second per Spirit while not casting
 
 -- Item class 4 (armor) subclasses: 1 cloth, 2 leather, 3 mail, 4 plate, 6 shield, 7 libram, 8 idol, 9 totem.
