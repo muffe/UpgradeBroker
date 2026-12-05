@@ -88,13 +88,22 @@ local function MakeSlotRow(parent)
 	if not r.lvl:SetFont(T.FONT_BOLD, 9, "OUTLINE") then r.lvl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE") end
 	r.lvl:SetPoint("BOTTOMRIGHT", 2, -1)
 	T.Color(r.lvl, C.warn)
+	-- the off hand that goes with a one-hander from the scan
+	r.icon2 = T.Icon(r, 18)
+	r.icon2:SetPoint("LEFT", r.icon, "RIGHT", 2, 0)
 	r.price = T.Text(r, 11.5, C.dim)
 	r.price:SetPoint("RIGHT", -12, 0); r.price:SetJustifyH("RIGHT"); r.price:SetWidth(40)
 	r.gain = T.Text(r, 12.5, C.up, true)
 	r.gain:SetPoint("RIGHT", r.price, "LEFT", -6, 0); r.gain:SetJustifyH("RIGHT"); r.gain:SetWidth(44)
 	r.name = T.Text(r, 12.5, C.text)
-	r.name:SetPoint("LEFT", r.icon, "RIGHT", 7, 0)
 	r.name:SetPoint("RIGHT", r.gain, "LEFT", -6, 0)
+	function r:SetPair(off)
+		self.icon2:SetShown(off ~= nil)
+		if off then self.icon2:SetItem(off) end
+		self.name:ClearAllPoints()
+		self.name:SetPoint("LEFT", off and self.icon2 or self.icon, "RIGHT", 7, 0)
+		self.name:SetPoint("RIGHT", self.gain, "LEFT", -6, 0)
+	end
 	r:SetScript("OnEnter", function(self)
 		if not self.selected then self.hl:SetVertexColor(1, 1, 1, 0.04) end
 		if self.entry then ShowItemTip(self, self.entry.link) end
@@ -120,23 +129,65 @@ local function MakeCandRow(parent)
 	r.mark:SetPoint("TOPLEFT"); r.mark:SetPoint("BOTTOMLEFT"); r.mark:SetWidth(2)
 	r.icon = T.Icon(r, 20)
 	r.icon:SetPoint("LEFT", 16, 0)
-	r.price = T.Text(r, 11.5, C.dim); r.price:SetPoint("RIGHT", -16, 0); r.price:SetWidth(64); r.price:SetJustifyH("RIGHT")
-	r.gain = T.Text(r, 12.5, C.up, true); r.gain:SetPoint("RIGHT", r.price, "LEFT", -8, 0); r.gain:SetWidth(54); r.gain:SetJustifyH("RIGHT")
+	r.price = T.Text(r, 11.5, C.dim); r.price:SetWidth(64); r.price:SetJustifyH("RIGHT")
+	r.price2 = T.Text(r, 11.5, C.dim); r.price2:SetWidth(64); r.price2:SetJustifyH("RIGHT")
+	r.price2:SetPoint("RIGHT", r, "RIGHT", -16, -8)
+	r.gain = T.Text(r, 12.5, C.up, true); r.gain:SetPoint("RIGHT", r, "RIGHT", -88, 0); r.gain:SetWidth(54); r.gain:SetJustifyH("RIGHT")
 	r.tag = T.Text(r, 10.5, C.warn)
-	r.name = T.Text(r, 12.5, C.text)
-	r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
 	r.tag:SetPoint("RIGHT", r.gain, "LEFT", -8, 0); r.tag:SetJustifyH("RIGHT")
-	r.name:SetPoint("RIGHT", r.tag, "LEFT", -4, 0)
+	r.name = T.Text(r, 12.5, C.text)
+	-- a one-hander paired with an off hand from the scan: the off hand on a line of its own
+	r.icon2 = T.Icon(r, 14)
+	r.icon2:SetPoint("TOPLEFT", r, "LEFT", 19, -1)
+	r.name2 = T.Text(r, 12, C.dim)
+	r.name2:SetPoint("LEFT", r.icon2, "RIGHT", 11, 0)
+	r.name2:SetPoint("RIGHT", r.tag, "LEFT", -4, 0)
+	-- off: the off hand of a pair; each hand's price on its own line
+	function r:SetPair(off)
+		self.icon2:SetShown(off ~= nil); self.name2:SetShown(off ~= nil); self.price2:SetShown(off ~= nil)
+		self.icon:ClearAllPoints(); self.name:ClearAllPoints(); self.price:ClearAllPoints()
+		self.price:SetPoint("RIGHT", self, "RIGHT", -16, off and 8 or 0)
+		if off then
+			self.icon:SetSize(14, 14)
+			self.icon:SetPoint("BOTTOMLEFT", self, "LEFT", 19, 1)
+			self.icon2:SetItem(off)
+			self.name2:SetText(off.name)
+		else
+			self.icon:SetSize(20, 20)
+			self.icon:SetPoint("LEFT", 16, 0)
+		end
+		self.name:SetPoint("LEFT", self.icon, "RIGHT", off and 11 or 8, 0)
+		self.name:SetPoint("RIGHT", self.tag, "LEFT", -4, 0)
+	end
+	-- the item under the mouse: on a pair's lower line, the off hand
+	function r:HoverLink()
+		local e = self.entry
+		if not e then return nil end
+		if e.offLink and GetCursorPosition then
+			local _, y = GetCursorPosition()
+			local mid = select(2, self:GetCenter())
+			if mid and y / self:GetEffectiveScale() < mid then return e.offLink end
+		end
+		return e.link
+	end
+	local function track(self)
+		local link = self:HoverLink()
+		if link ~= self.tipLink then self.tipLink = link; ShowItemTip(self, link) end
+	end
 	r:SetScript("OnEnter", function(self)
 		if not self.selected then self.hl:SetVertexColor(1, 1, 1, 0.04) end
-		if self.entry then ShowItemTip(self, self.entry.link) end
+		self.tipLink = nil
+		track(self)
+		self:SetScript("OnUpdate", track)
 	end)
 	r:SetScript("OnLeave", function(self)
 		if not self.selected then self.hl:SetVertexColor(1, 1, 1, 0) end
+		self:SetScript("OnUpdate", nil)
 		GameTooltip:Hide()
 	end)
 	r:SetScript("OnClick", function(self)
-		if self.entry and HandleModifiedItemClick and HandleModifiedItemClick(self.entry.link) then return end
+		local link = self:HoverLink()
+		if link and HandleModifiedItemClick and HandleModifiedItemClick(link) then return end
 		selectedLink = self.entry and self.entry.link; Window:Refresh()
 	end)
 	-- the rows cover the list, so they pass the wheel on
@@ -368,15 +419,10 @@ local function Build()
 		Window:Refresh()
 		-- the tooltip follows the row now under the mouse
 		for _, r in ipairs(candRows) do
-			if r:IsShown() and r:IsMouseOver() and r.entry then ShowItemTip(r, r.entry.link) end
+			if r:IsShown() and r:IsMouseOver() and r.entry then r.tipLink = r:HoverLink(); ShowItemTip(r, r.tipLink) end
 		end
 	end)
-	for i = 1, 6 do
-		candRows[i] = MakeCandRow(f.cands)
-		candRows[i]:SetPoint("TOPLEFT", 0, -(i - 1) * 26)
-		candRows[i]:SetPoint("TOPRIGHT", 0, -(i - 1) * 26)
-		candRows[i]:SetHeight(26)
-	end
+	for i = 1, 6 do candRows[i] = MakeCandRow(f.cands) end
 	f.candLine = T.Line(f.cands, "BOTTOM", C.border)
 	f.thumb = f.cands:CreateTexture(nil, "OVERLAY")
 	f.thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
@@ -405,6 +451,12 @@ local function Build()
 	why.find:SetScript("OnClick", function()
 		local e = Window.current
 		if e and Scanner:Find(e.link) then Window:Hide() end
+	end)
+	why.find2 = T.Button(why, "Search Off Hand", 150, 22)
+	why.find2:SetPoint("TOPRIGHT", why.find, "BOTTOMRIGHT", 0, -4)
+	why.find2:SetScript("OnClick", function()
+		local e = Window.current
+		if e and e.offLink and Scanner:Find(e.offLink) then Window:Hide() end
 	end)
 	why.bars = {}
 	for i, key in ipairs({ "dmg", "surv", "sus" }) do
@@ -483,7 +535,6 @@ function Window:Layout()
 	f.visibleRows = rowsShown
 	if changed and f:IsShown() then C_Timer.After(0, function() Window:Refresh() end) end
 	f.cands:SetHeight(rowsShown * 26)
-	for i, r in ipairs(candRows) do if i > rowsShown then r:Hide() end end
 	local listH = f.list:GetHeight()
 	local n = #Scanner.GROUPS
 	local h = math.max(18, math.min(28, math.floor(listH / n)))
@@ -554,12 +605,6 @@ local function FillHeader()
 	if f.inAH then f.scan:SetPoint("RIGHT", f.top, "RIGHT", -12, 0) else f.scan:SetPoint("RIGHT", f.close, "LEFT", -8, 0) end
 end
 
--- an upgrade's name; a one-hander paired with an off hand from the scan shows both
-local function EntryName(e)
-	local off = e.res.offFromScan
-	return off and (e.item.name .. " + " .. off.name) or e.item.name
-end
-
 local function FillList()
 	local res = Results() or {}
 	local groups = GroupList()
@@ -586,7 +631,8 @@ local function FillList()
 			T.Color(r.slot, C.dim)
 			r.icon:Show(); r.icon:SetItem(e.item)
 			r.lvl:SetText(e.later and ("L" .. e.item.reqLevel) or "")
-			r.name:SetText(EntryName(e))
+			r:SetPair(e.res.offFromScan)
+			r.name:SetText(e.item.name)
 			SetGainText(r.gain, e)
 			r.price:SetWidth(40)
 			r.price:SetText(GL.MoneyShort(e.price))
@@ -596,7 +642,7 @@ local function FillList()
 			-- nothing within your limit: where upgrades start, quiet and in the price column, so the upgrades
 			-- within the limit stay the focus; the row can still be selected
 			T.Color(r.slot, C.sec)
-			r.icon:Hide()
+			r.icon:Hide(); r.icon2:Hide()
 			r.name:SetText("")
 			r.gain:SetText("")
 			r.price:SetWidth(96) -- the empty upgrade column gives it room
@@ -605,7 +651,7 @@ local function FillList()
 			r:Enable()
 		else
 			T.Color(r.slot, C.sec)
-			r.icon:Hide()
+			r.icon:Hide(); r.icon2:Hide()
 			r.name:SetText("")
 			r.gain:SetText("\226\128\147") -- en dash
 			T.Color(r.gain, C.sec)
@@ -717,19 +763,29 @@ local function FillDetail()
 		end
 	end
 
-	-- the options
+	-- the options; with pairs in the list one row fewer, so each has room for two lines
 	local visible = f.visibleRows or #candRows
+	for _, c in ipairs(list) do if c.res.offFromScan then visible = visible - 1 break end end
+	local rowH = (f.visibleRows or #candRows) * 26 / visible
 	candOffset = math.max(0, math.min(candOffset, #list - visible))
 	local a = C.accent
 	for i, r in ipairs(candRows) do
+		if i > visible then r:Hide() end
+	end
+	for i, r in ipairs(candRows) do
 		if i > visible then break end
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", 0, -(i - 1) * rowH)
+		r:SetPoint("TOPRIGHT", 0, -(i - 1) * rowH)
+		r:SetHeight(rowH)
 		local idx = i + candOffset
 		local c = list[idx]
 		r.entry, r.index = c, idx
 		if c then
 			r:Show()
 			r.icon:SetItem(c.item)
-			r.name:SetText(EntryName(c))
+			r:SetPair(c.res.offFromScan)
+			r.name:SetText(c.item.name)
 			r.tag:SetText(c.later and ("Level " .. c.item.reqLevel) or "")
 			-- a second decimal where neighbours would otherwise look the same (+0.7% / +0.7%)
 			local two = false
@@ -739,7 +795,8 @@ local function FillDetail()
 				if n and math.abs(n.gain - c.gain) >= 0.05 and GL.Pct(n.gain) == GL.Pct(c.gain) then two = true end
 			end
 			SetGainText(r.gain, c, two and 2 or nil)
-			r.price:SetText(GL.Money(c.price))
+			r.price:SetText(GL.Money(c.price - (c.offPrice or 0)))
+			r.price2:SetText(c.offPrice and GL.Money(c.offPrice) or "")
 			r.selected = idx == selectedIndex
 			r.hl:SetVertexColor(a[1], a[2], a[3], r.selected and 0.10 or 0)
 			r.mark:SetVertexColor(a[1], a[2], a[3], r.selected and 1 or 0)
@@ -786,9 +843,14 @@ local function FillDetail()
 	if #replaced > 1 then vs = "Replaces both hands" end
 	-- the header above already marks what goes out; say only when the slot is empty
 	w.vs:SetText(first and "" or vs)
+	-- a pair is two searches: one button for each hand
+	local pair = Scanner.ahOpen and e.offLink ~= nil
 	w.find:SetEnabled(Scanner.ahOpen == true)
 	w.find:SetPrimary(not e.later) -- not the obvious next step for gear you can't wear yet
-	w.find:SetLabel(Scanner.ahOpen and "Search Auction House" or "Requires Auction House")
+	w.find:SetHeight(pair and 22 or 28)
+	w.find:SetLabel(pair and "Search Main Hand" or Scanner.ahOpen and "Search Auction House" or "Requires Auction House")
+	w.find2:SetShown(pair)
+	w.find2:SetPrimary(not e.later)
 	local healer = s and s.spec.role == "healer"
 	local hasMana = s and GL.Classes.stats[s.class].mana
 	if cyc then
@@ -871,7 +933,7 @@ local function FillDetail()
 	if e.later then notes[#notes + 1] = T.Hex(C.warn) .. "Requires Level " .. e.item.reqLevel .. "|r" end
 	for _, it in ipairs(e.res.with or {}) do
 		if it == e.res.offFromScan then
-			notes[#notes + 1] = "Paired with " .. it.name .. " from the Auction House. The price includes both."
+			notes[#notes + 1] = "Total for both: " .. GL.Money(e.price)
 		elseif it ~= e.item then
 			notes[#notes + 1] = "Paired with " .. it.name .. " from your bags."
 		end

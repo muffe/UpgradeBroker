@@ -451,6 +451,40 @@ try("bags are read once per snapshot for one-handers", function()
 	GL.Character:Invalidate(); GL.Compare:ClearCache()
 	assert(reads <= 5, "bag reads: " .. reads)
 end)
+try("a one-hander paired with an off hand: a search button for each", function()
+	GL:Fire("AUCTION_HOUSE_SHOW")
+	AuctionHouseFrame:Show()
+	AuctionHouseFrame.SearchBar.StartSearch = function() end
+	local function item(id, def)
+		local link = "|cff1eff00|Hitem:" .. id .. "::::::0:::35|h[" .. def.name .. "]|h|r"
+		T.Item(link, def)
+		return link, GL.Items.Get(link)
+	end
+	local mainLink, main = item(301, { name = "Beazel's Basher", equipLoc = "INVTYPE_WEAPON", classID = 2, subclassID = 4, stats = {} })
+	local offLink, off = item(302, { name = "Redbeard Crest", equipLoc = "INVTYPE_SHIELD", classID = 4, subclassID = 6, stats = {} })
+	T.equipped[16] = T.Item("pair-staff", { name = "Twisted Chanter's Staff", equipLoc = "INVTYPE_2HWEAPON", classID = 2, subclassID = 10, stats = {} })
+	GL.Character:Invalidate(); GL.Compare:ClearCache()
+	local res = GL.Compare:RatePair(main, off, GL.Character:Get())
+	local saved = GL.Scanner.results
+	GL.Scanner.results = { MAINHAND = { { link = mainLink, key = "301:0", item = main, res = res, price = 30200, gain = 0.7,
+		perGold = 0.2, offLink = offLink, offPrice = 10000 } } }
+	local ok, err = pcall(function()
+		GL.Window:Show(); GL.Window:Refresh()
+		local why = UpgradeBrokerFrame.why
+		assert(GL.Window.current and GL.Window.current.offLink == offLink, "the pair is selected")
+		assert(why.find2:IsShown(), "off hand button shown")
+		assert(why.find.label:GetText() == "Search Main Hand", why.find.label:GetText())
+		assert(why.note:GetText():find("Total for both", 1, true), why.note:GetText())
+		why.find2:Click()
+		assert(AuctionHouseFrame.SearchBar.SearchBox:GetText():find("Redbeard Crest", 1, true), "searched the off hand")
+	end)
+	GL.Scanner.results = saved
+	T.equipped[16] = nil
+	GL.Character:Invalidate(); GL.Compare:ClearCache()
+	GL.Window:Show(); GL.Window:Refresh()
+	assert(ok, err)
+	assert(not UpgradeBrokerFrame.why.find2:IsShown(), "one button for a single item")
+end)
 try("a sold item leaves the list", function()
 	GL:Fire("AUCTION_HOUSE_SHOW")
 	AuctionHouseFrame:Show()

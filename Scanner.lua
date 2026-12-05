@@ -594,7 +594,7 @@ function Scanner:PairHands(maxPrice, stop)
 			local into = (within and o.price <= maxPrice) and out.within or out.above
 			into[#into + 1] = { link = m.link, key = m.key, item = m.item, res = best, price = price,
 				gain = best.gain.total, perGold = best.gain.total / math.max(0.01, price / 10000),
-				later = m.later or o.later, offLink = o.link }
+				later = m.later or o.later, offLink = o.link, offPrice = o.price }
 		end
 	end
 	return out
