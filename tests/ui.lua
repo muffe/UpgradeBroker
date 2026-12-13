@@ -501,6 +501,106 @@ end)
 try("debug dump", function() GL.Character:Dump() end)
 try("explain", function() GL.Compare:Explain(res.CHEST[1].link) end)
 
+try("forget matches the whole name, including accented initials", function()
+	local old = GL.db.chars
+	local realm = { Alice = {}, ["Übergroßer"] = {} }
+	GL.db.chars = { [GL.RealmKey()] = realm }
+	assert(not GL.Character:Forget("Brice") and realm.Alice)
+	assert(not GL.Character:Forget("Öbergroßer") and realm["Übergroßer"])
+	assert(GL.Character:Forget("übergroßer") == "Übergroßer")
+	assert(GL.Character:Forget("ALICE") == "Alice")
+	GL.db.chars = old
+end)
+
+try("slash commands preserve colored and plain links", function()
+	local explain, received = GL.Compare.Explain
+	GL.Compare.Explain = function(_, link) received = link end
+	local colored = replicate[1].link
+	local plain = colored:match("(|Hitem:.-|h.-|h)")
+	SlashCmdList.UPGRADEBROKER("  ItEm " .. colored .. "  ")
+	local first = received
+	SlashCmdList.UPGRADEBROKER("item " .. plain)
+	GL.Compare.Explain = explain
+	assert(first == colored and received == plain)
+end)
+
+try("two late buyouts for one variant produce one row at the lowest price", function()
+	GL.Window:Show()
+	GL:Fire("AUCTION_HOUSE_SHOW")
+	local scan, n, info = GL.Scanner, #replicate, C_AuctionHouse.GetReplicateItemInfo
+	for _, price in ipairs({ 32000, 31000 }) do
+		replicate[#replicate + 1] = { id = replicate[1].id, link = replicate[1].link, price = price }
+	end
+	local seen = {}
+	C_AuctionHouse.GetReplicateItemInfo = function(row)
+		local fields = { info(row) }
+		if row >= n and not seen[row] then fields[18] = false; seen[row] = true end
+		return unpack(fields, 1, 18)
+	end
+	GL.db.lastReplicate, GL.db.maxPrice = 0, 100000
+	assert(scan:Start())
+	GL:Fire("REPLICATE_ITEM_LIST_UPDATE")
+	C_AuctionHouse.GetReplicateItemInfo = info
+	local count = 0
+	for _, e in ipairs(scan.results.CHEST) do
+		if e.link == replicate[1].link then count = count + 1; assert(e.price == 31000) end
+	end
+	assert(count == 1, count)
+end)
+
+try("auction pairs compete with bag gear and follow level, price and order", function()
+	GL.Window:Show()
+	local scan, data = GL.Scanner, GL.Scanner:Data()
+	data.items = {}
+	T.equipped[16] = T.Item("staff-test", { name = "Staff", equipLoc = "INVTYPE_2HWEAPON", classID = 2, subclassID = 10, stats = {} })
+	local function gear(id, main, level, stamina, price)
+		add(id, { name = "Gear" .. id, equipLoc = main and "INVTYPE_WEAPON" or "INVTYPE_HOLDABLE",
+			classID = main and 2 or 4, subclassID = main and 15 or 0, reqLevel = level,
+			stats = { ITEM_MOD_STAMINA_SHORT = stamina } }, price)
+		local link = replicate[#replicate].link
+		if price then data.items[scan.KeyOf(link)] = price .. "|" .. link end
+		return link
+	end
+	local bag = gear(800, false, 35, 1)
+	local main = gear(801, true, 35, 16, 500)
+	local cheap = gear(802, false, 35, 15, 100)
+	local future = gear(803, false, 37, 45, 90000)
+	local strong = gear(804, false, 35, 30, 60000)
+	GL.Character:Invalidate(); GL.Compare:ClearCache()
+	GL.Character:Get().bagWeaponItems = { GL.Items.Get(bag) }
+	GL.db.order, GL.db.maxPrice = "gain", 100000
+	local calls, pair = 0, scan.PairHands
+	scan.PairHands = function(self, ...) calls = calls + 1; return pair(self, ...) end
+	scan:Rate()
+	scan.PairHands = pair
+	assert(calls == 1, calls)
+	local function first() return scan.results.MAINHAND[1] end
+	assert(first().link == main and first().offLink == strong and not first().later)
+	assert(#scan.results.MAINHAND == 2, "bag and auction alternatives")
+	-- An expired deadline permits exactly one calculation per call.
+	local ratePair, n, done = GL.Compare.RatePair, 0
+	GL.Compare.RatePair = function(self, ...) n = n + 1; return ratePair(self, ...) end
+	for i = 1, 3 do
+		done = scan:PairHands(GL.db.maxPrice, -1)
+		if done then break end
+	end
+	GL.Compare.RatePair = ratePair
+	assert(done and done.within[1].offLink == strong and n == 3, "resume without revisiting earlier pairs")
+	GL.db.order = "value"
+	scan:Sort()
+	assert(first().offLink == cheap and first().price == 600)
+	GL.db.order, GL.db.maxPrice = "gain", 1000
+	scan:SetMaxPrice()
+	assert(first().offLink == cheap)
+	GL.db.maxPrice = 100000
+	GL.Character:Get().bagWeaponItems = {}
+	GL.Compare:ClearCache()
+	data.items[scan.KeyOf(cheap)], data.items[scan.KeyOf(strong)] = nil, nil
+	scan:Rate()
+	assert(first().offLink == future and first().later and first().reqLevel == 37)
+	assert(UpgradeBrokerFrame.why.note:GetText():find("Requires Level 37", 1, true))
+end)
+
 local fails = G.fails()
 print(fails == 0 and "all ok" or (fails .. " failed"))
 os.exit(fails == 0 and 0 or 1)

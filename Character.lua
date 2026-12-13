@@ -229,7 +229,8 @@ function Character:Build()
 	for _, idx in pairs(SCHOOL_INDEX) do scrit = math.max(scrit, Call(GetSpellCritChance, idx) or 0) end
 	st.SCRIT = scrit
 	-- hit: the game's number if it gives one (talents included), at least what your gear says
-	st.HIT = math.max(Call(GetHitModifier) or 0, SumItems(s.equipped, "HIT"))
+	st.MHIT, st.RHIT = SumItems(s.equipped, "MHIT"), SumItems(s.equipped, "RHIT")
+	st.HIT = math.max((Call(GetHitModifier) or 0) - st.MHIT, SumItems(s.equipped, "HIT"))
 	st.SHIT = math.max(Call(GetSpellHitModifier) or 0, SumItems(s.equipped, "HIT") + SumItems(s.equipped, "SHIT"))
 	st.HASTE = math.max(0, SumItems(s.equipped, "HASTE"))
 	st.EXP = SumItems(s.equipped, "EXP")
@@ -405,16 +406,25 @@ function Character:AltData(name)
 	return realm and name and realm[name]
 end
 
--- name in any case ("übergroßer" finds "Übergroßer"); returns the saved name
+-- Lua 5.1 lower() only handles ASCII. Fold accented Latin capitals without dropping any bytes.
+local function NameKey(name)
+	return (name:lower():gsub("\195([\128-\150\152-\158])", function(byte)
+		return "\195" .. string.char(byte:byte() + 32)
+	end))
+end
+
 function Character:Forget(name)
 	local realm = GL.db and GL.db.chars and RealmKey() and GL.db.chars[RealmKey()]
 	if not (realm and name) then return nil end
+	local key, match = NameKey(name)
 	for saved in pairs(realm) do
-		if saved == name or saved:lower() == name:lower() or saved:sub(3):lower() == name:sub(3):lower() and #saved == #name then
-			realm[saved] = nil
-			return saved
+		if NameKey(saved) == key then
+			if match then return nil end
+			match = saved
 		end
 	end
+	if match then realm[match] = nil end
+	return match
 end
 
 -- A snapshot of an alt from what was saved, the same shape as Build's.

@@ -38,6 +38,13 @@ local future = T.Item("future", { name = "Future Robe", equipLoc = "INVTYPE_ROBE
 	stats = { ITEM_MOD_STAMINA_SHORT = 15, ITEM_MOD_INTELLECT_SHORT = 10 } })
 
 local r1, r2, r3, r4 = rate(shadowRobe), rate(staRobe), rate(wand), rate(same)
+do
+	local s, cycle = r1.snap, r1.gain.cycle0
+	local x = GL.Model.Calibrate(s).x0
+	local expected = GL.Model.Rot(s).mana * cycle.fight * (0.50 / 0.62)
+		- x.REGEN_IC * cycle.fight - x.REGEN_OOC * GL.Model.TRAVEL
+	check("demo: pet damage takes no casting time away from mana use", math.abs(cycle.manaSpent - expected) < 0.001)
+end
 check("warlock: shadow damage robe is an upgrade", r1.gain.total > 0.5, pct(r1))
 check("warlock: stamina robe helps a little", r2.gain.total > 0, pct(r2))
 check("warlock: +12 shadow damage beats +12 stamina while levelling (Forever cut base spell damage)", r1.gain.total > r2.gain.total)
@@ -441,6 +448,41 @@ local sh = GL.Character:Get()
 local xh0 = GL.Model.Calibrate(sh).x0
 local ctxh = GL.Model.Context(sh)
 check("hunter: the pet gains from your crit", GL.Model.PetDPS(sh, GL.Model.Apply(sh, xh0, { { stats = { CRIT = 3 } } }, {}), ctxh) > GL.Model.PetDPS(sh, xh0, ctxh))
+
+do
+	local function pet(stats)
+		return GL.Model.PetDPS(sh, GL.Model.Apply(sh, xh0, { { stats = stats } }, {}), ctxh)
+	end
+	local ranged = GL.Items.Get(neck("ranged-hit", { ITEM_MOD_HIT_RANGED_RATING_SHORT = 10 }))
+	local melee = GL.Items.Get(neck("melee-hit", { ITEM_MOD_HIT_MELEE_RATING_SHORT = 10 }))
+	check("hunter: only ranged and shared hit reach the pet", pet(ranged.stats) == pet({ HIT = 1 })
+		and pet(ranged.stats) > pet({}) and pet(melee.stats) == pet({}))
+	local _, mob = GL.Model.Creature(40)
+	local hunter = { level = 40, class = "HUNTER", conv = {} }
+	local x = { HIT = 5, EXP = 5, RAP = 560, mh = { dps = 10 } }
+	local base = GL.Model.PetDPS(hunter, x, ctxh)
+	check("pet swings use current creature damage and the pet scaling aura", math.abs(base - (1.25 * mob * 1.2 + 4) * 0.83) < 0.001)
+	hunter.conv.hawk = true
+	local hawks = GL.Model.PetDPS(hunter, x, ctxh) - base
+	check("hawks: ranged AP plus main hand, separate from the pet scaling aura",
+		math.abs(hawks - 3 * (0.125 * mob * 1.2 + 5) / (1.20 * 1.02)) < 0.001)
+end
+
+do
+	local s = { level = 40, mode = "level", spec = { filler = "Lightning Bolt", comps = { level = { spell = 1 } } } }
+	local before = GL.Model.Rotation(s, 20)
+	s.talents = { ["Call of Thunder"] = 1 }
+	check("Call of Thunder halves Lightning Bolt mana", GL.Model.Rotation(s, 20).mana == before.mana / 2)
+	s.spec.filler = "Mind Flay"
+	local base = GL.Model.Rotation(s, 20).terms[1]
+	for rank, ramp in ipairs({ 1.18, 1.25 }) do
+		s.talents = { ["Improved Mind Flay"] = rank }
+		local term = GL.Model.Rotation(s, 20).terms[1]
+		local expected = (1 + ramp + ramp ^ 2) / 3
+		check("Improved Mind Flay rank " .. rank .. " scales all three ticks",
+			math.abs(term.base / base.base - expected) < 0.0001 and math.abs(term.coef / base.coef - expected) < 0.0001)
+	end
+end
 
 -- spell penetration: bonus damage even against mobs with no resistance
 T.Reset({ level = 40, class = "MAGE", className = "Mage", stats = { 30, 35, 80, 160, 120 }, hp = 1500, mana = 3000, spAll = 60, scrit = 8, armor = 400, regen = 14 })

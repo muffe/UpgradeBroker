@@ -29,7 +29,7 @@ gain   = (time per kill before / after) x (effective health after / before) ^ 0.
 
 | Input | Value | Source |
 |---|---|---|
-| Mob health, DPS before armor, armor, armor constant, levels 1-60 | e.g. level 35: 1586 HP, 28.26 DPS, 1387 armor, 3375 | `ExpectedStat` (ContentSetID 0), wago.tools build 1.60.1.71139 (2026-11-25, unchanged since 71037). Level 60 row matches wowsims/forever `base_stats_auto_gen.go` |
+| Mob health, DPS before armor, armor, armor constant, levels 1-60 | e.g. level 35: 1586 HP, 28.26 DPS, 1387 armor, 3375 | `ExpectedStat` (ContentSetID 0), wago.tools build 1.60.1.71139 (2026-11-25, unchanged since 71037). Multiply the exported DPS by 1.2 to match the December creature table in WoWSims |
 | Armor reduction | armor / (armor + 400 + 85 x level) | `ExpectedStat.ArmorConstant` (same numbers) |
 | Food and water per second by required level | e.g. level 35: 46.4 HP/s, 66.4 mana/s, then x 1.25 | ItemEffect + SpellEffect auras 84/85, wago.tools; same totals as Classic Era. The 2026-12-01 hotfix adds 25 % on the server |
 | Filler rank per level: base damage, mana, cast time, spell power coefficient | e.g. Shadow Bolt at 35: 84 dmg, 160 mana, 3.0 s, 0.857 | SpellLevels, SpellPower, SpellCastTimes, SpellEffect, wago.tools. Forever cut base damage of most fillers to 50-90 % of Classic Era (Shadow Bolt 84 vs 160 at 35) |
@@ -40,10 +40,27 @@ gain   = (time per kill before / after) x (effective health after / before) ^ 0.
 | Spell penetration | bonus damage P / (P + 8 x level + 19), none under 1 % | wowsims/forever `sim/core/spell_resistances.go`, measured (EV-0142) |
 | Talents in the rotation | Siphon Life only with the talent; Improved Corruption takes 0.4 s a rank off Corruption's cast | ranks from the client |
 | Talents that turn one stat into another | Champion of the Light, Mental Dexterity, Mental Quickness, Careful Aim, Spiritual Guidance, Arcane Charges, Cat Form | talent rows as wowsims/forever reads them; ranks from the client |
-| What pets take from you | demons: 17 % of spell damage as attack power, Demonic Brand 0.078 x spell damage; hunter pets: 10 % of attack power, your crit, hit and expertise; hawks: 80 % of (ranged AP + 14 x main-hand dps) with the pet's whole crit | wowsims/forever `sim/warlock/pets.go`, `sim/hunter/pets.go`, `summon_hawk.go` |
+| What pets take from you | demons: 17 % of spell damage as attack power, Demonic Brand 0.078 x spell damage; hunter pets: 10 % of attack power, your crit, ranged hit and expertise; hawks: 80 % of (ranged AP + 14 x main-hand dps) with the pet's whole crit | wowsims/forever `sim/warlock/pets.go`, `sim/hunter/pets.go`, `summon_hawk.go` |
 | Feral paw | the weapon's dps at the form's speed (cat 1.0, bear 2.5) | wowsims/forever `sim/druid/forms.go` (EV-0041) |
 
 Generator: `tools/gen_leveling.py` (CSV exports from wago.tools).
+
+## December 2026 adjustments
+
+Checked against [Blizzard’s hotfixes through December 11](https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-december-11-2026)
+and [WoWSims on December 13](https://github.com/wowsims/forever/tree/5bb3c7237b5ddb832b63d5a63fc9817455062b92/sim).
+
+- Call of Thunder halves the mana cost of Lightning Bolt. Other spells in the rotation keep their own costs.
+- Improved Mind Flay increases each tick over the previous one by 18 % or 25 %. The model averages the three ticks of a full channel.
+- Hunter pets and hawks inherit shared and ranged-only hit. Melee-only hit stays with the hunter.
+- Blizzard describes a 20 % reduction to pet auto attacks. The model uses the 17 % reduction in the
+  [pet scaling auras](https://github.com/wowsims/forever/blob/5bb3c7237b5ddb832b63d5a63fc9817455062b92/sim/core/spelldata/spells_auto_gen.go)
+  (415429 and 416189). Applied to the updated creature base this gives 1.20 x 0.83 = 0.996 of the old base.
+- [Hawk swings](https://github.com/wowsims/forever/blob/5bb3c7237b5ddb832b63d5a63fc9817455062b92/sim/hunter/summon_hawk.go)
+  use 12.5 % of creature DPS plus one DPS per 112 inherited attack power. Divide by 1.20 x 1.02 to remove the talents present in the logs.
+  The fit is an estimate based on December 4 logs. Blizzard corrected hawk damage again on December 8 without publishing a coefficient.
+
+The model does not simulate pet health, stacking debuffs such as Shadow Weaving, absorbs, or individual raid encounters.
 
 ## Estimates (no source found)
 
@@ -60,7 +77,7 @@ Generator: `tools/gen_leveling.py` (CSV exports from wago.tools).
 | Arcane Charges | 2 on average while leveling, 3.5 on a boss | Intellect for Arcane mages |
 | Melee hybrids' spell part | level curve, spell damage scaled to wowsims/forever's level 60 weights (Retribution 2, Enhancement 1.3 a point of attack power) | spell damage for paladins and enhancement shamans |
 | Demonology and Destruction filler | 85 % Shadow Bolt, 15 % Searing Pain (Demonic Brand); Immolate counts as Fire on its own | Shadow against Fire gear |
-| Share of the fight spent casting | the spell share of what you do yourself (spell / (spell + wand + melee) in `Specs.lua`), e.g. 81 % for a Demonology warlock | how many filler casts follow the dots |
+| Share of the fight spent casting | the spell share of what you do yourself (spell / (spell + wand + melee) in `Specs.lua`), e.g. 81 % for a Demonology warlock | filler casts after the dots and mana spent per fight |
 | Which dots each spec uses | Warlock: Corruption, Bane of Agony, Immolate (Affliction also Siphon Life); Shadow priest: Shadow Word: Pain; Balance: Moonfire; Elemental: Flame Shock | the base damage and coefficient of the spell part |
 
 Known gaps: spells on a cooldown and channels besides Mind Flay are left out (Mind Blast, Drain Life, Drain Soul,
@@ -70,7 +87,7 @@ Lesser Heal, Heal or Greater Heal by level.
 
 Community reports agree in direction (anecdotal, forums and guides): warriors eat after most pulls, warlocks and
 hunters have the least downtime, mages drink most. The model gives, for example, rest per kill of 10 s for a
-level 20 warrior (fight 21 s) and 6 s for a level 35 Demonology warlock (fight 21 s).
+level 20 warrior (fight 21 s) and 8 s for a level 35 Demonology warlock (fight 21 s).
 
 ## What it means for stats while leveling
 
@@ -78,7 +95,7 @@ Example numbers from `tests/` characters (+10 of a stat on an empty slot):
 
 | Character | +10 main stat | +10 Stamina | +10 Intellect | +10 Spirit | +100 Armor |
 |---|---|---|---|---|---|
-| Warlock 35 Demonology | +3.1 % (spell damage, demon included) | +0.45 % | +0.26 % | +0.29 % | |
+| Warlock 35 Demonology | +3.1 % (spell damage, demon included) | +0.67 % | +0.37 % | +0.22 % | +0.25 % |
 | Paladin 25 Retribution | +3.0 % (Strength) | +0.77 % | +0.50 % | +0.30 % | +0.61 % |
 | Warrior 20 Arms | +5.4 % (Strength) | +1.2 % | | | +1.1 % |
 

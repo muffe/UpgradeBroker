@@ -14,6 +14,11 @@ local LEFT_W, TOP_H = 370, 40
 local rows, candRows = {}, {}
 local selectedGroup, selectedLink, candOffset = nil, nil, 0
 
+-- Buying the same main hand with a bag item or an auction off hand gives two distinct choices.
+local function ChoiceKey(entry)
+	return entry.link .. (entry.offLink or "")
+end
+
 -- Max price steps (copper); the last one means no limit.
 local PRICE_STEPS = { 1000, 2000, 5000, 10000, 20000, 30000, 50000, 70000, 100000, 150000, 200000, 300000,
 	500000, 750000, 1000000, 1500000, 2000000, 3000000, 5000000, 10000000, 1e12 }
@@ -188,7 +193,7 @@ local function MakeCandRow(parent)
 	r:SetScript("OnClick", function(self)
 		local link = self:HoverLink()
 		if link and HandleModifiedItemClick and HandleModifiedItemClick(link) then return end
-		selectedLink = self.entry and self.entry.link; Window:Refresh()
+		selectedLink = self.entry and ChoiceKey(self.entry); Window:Refresh()
 	end)
 	-- the rows cover the list, so they pass the wheel on
 	r:EnableMouseWheel(true)
@@ -520,7 +525,6 @@ local function Build()
 		end
 		-- the ratings of every scanned item; tooltips and bags rate the few they show again
 		GL.Compare:ClearCache()
-		Scanner:ForgetPairs()
 	end)
 end
 
@@ -630,7 +634,7 @@ local function FillList()
 		if e then
 			T.Color(r.slot, C.dim)
 			r.icon:Show(); r.icon:SetItem(e.item)
-			r.lvl:SetText(e.later and ("L" .. e.item.reqLevel) or "")
+			r.lvl:SetText(e.later and ("L" .. e.reqLevel) or "")
 			r:SetPair(e.res.offFromScan)
 			r.name:SetText(e.item.name)
 			SetGainText(r.gain, e)
@@ -721,7 +725,7 @@ local function FillDetail()
 
 	local selectedIndex
 	if selectedLink then
-		for i, c in ipairs(list) do if c.link == selectedLink then selectedIndex = i break end end
+		for i, c in ipairs(list) do if ChoiceKey(c) == selectedLink then selectedIndex = i break end end
 		-- the chosen option is gone (price limit, new gear): back to the best one, scrolled to the top
 		if not selectedIndex then selectedLink, candOffset = nil, 0 end
 	end
@@ -786,7 +790,7 @@ local function FillDetail()
 			r.icon:SetItem(c.item)
 			r:SetPair(c.res.offFromScan)
 			r.name:SetText(c.item.name)
-			r.tag:SetText(c.later and ("Level " .. c.item.reqLevel) or "")
+			r.tag:SetText(c.later and ("Level " .. c.reqLevel) or "")
 			-- a second decimal where neighbours would otherwise look the same (+0.7% / +0.7%)
 			local two = false
 			for _, j in ipairs({ idx - 1, idx + 1 }) do
@@ -834,7 +838,7 @@ local function FillDetail()
 	if e.later and s then
 		local who = s.isAlt and s.altName or "you"
 		metric = T.Hex(C.sec) .. size .. "|r\n" .. T.Hex(C.warn)
-			.. ("Needs level %d (%s %s %d)"):format(e.item.reqLevel, who, s.isAlt and "is" or "are", s.level) .. "|r"
+			.. ("Needs level %d (%s %s %d)"):format(e.reqLevel, who, s.isAlt and "is" or "are", s.level) .. "|r"
 	end
 	w.metric:SetText(metric)
 	local vs = first and ("Replaces " .. ReplacedText(e)) or ("Fills empty " .. (e.res.label or ""):lower() .. " slot")
@@ -930,7 +934,7 @@ local function FillDetail()
 		end
 	end
 	local notes = {}
-	if e.later then notes[#notes + 1] = T.Hex(C.warn) .. "Requires Level " .. e.item.reqLevel .. "|r" end
+	if e.later then notes[#notes + 1] = T.Hex(C.warn) .. "Requires Level " .. e.reqLevel .. "|r" end
 	for _, it in ipairs(e.res.with or {}) do
 		if it == e.res.offFromScan then
 			notes[#notes + 1] = "Total for both: " .. GL.Money(e.price)

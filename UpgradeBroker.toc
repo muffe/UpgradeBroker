@@ -20,6 +20,10 @@ Character.lua
 Model.lua
 Compare.lua
 Scanner.lua
+Results.lua
+Pairing.lua
+Rating.lua
+AuctionSearch.lua
 UI\Theme.lua
 UI\InfoText.lua
 UI\Info.lua

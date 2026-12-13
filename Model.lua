@@ -135,6 +135,15 @@ function Model.Rotation(s, fight)
 	local filler = Model.Filler(s)
 	local avg, mana, cast, coef = Model.SpellRank(filler, level)
 	if not avg then return nil end
+	local talents = s.talents or {}
+	if filler == "Lightning Bolt" and (talents["Call of Thunder"] or 0) > 0 then
+		mana = mana * 0.5
+	elseif filler == "Mind Flay" and (talents["Improved Mind Flay"] or 0) > 0 then
+		-- Each of the three ticks builds on the previous tick (hotfix 2026-12-07).
+		local ramp = talents["Improved Mind Flay"] == 1 and 1.18 or 1.25
+		local scale = (1 + ramp + ramp * ramp) / 3
+		avg, coef = avg * scale, coef * scale
+	end
 	local schools = (filler ~= spec.filler and { [Model.SPELL_SCHOOL[filler] or "SHADOW"] = 1 }) or spec.schools or { SHADOW = 1 }
 	local stats = s.stats or {}
 	local function SP(school) return stats["SP_" .. school] or 0 end
@@ -149,11 +158,11 @@ function Model.Rotation(s, fight)
 	for _, e in ipairs(spec.dots or {}) do
 		local name = type(e) == "table" and e[1] or e
 		local r, school = Model.DotRank(name, level)
-		local talented = type(e) ~= "table" or not e.talent or ((s.talents or {})[name] or 0) > 0
+		local talented = type(e) ~= "table" or not e.talent or (talents[name] or 0) > 0
 		if r and talented then
 			local ct = r[7]
 			local t = CAST_TALENTS[name]
-			if t then ct = ct - t[2] * ((s.talents or {})[t[1]] or 0) end
+			if t then ct = ct - t[2] * (talents[t[1]] or 0) end
 			local gcd = max(1.5, ct)
 			-- on a mob: the ticks before it dies; on a boss: kept up, one cast per duration
 			local frac = fight and max(0, min(1, (fight - used - gcd) / r[5])) or 1
@@ -173,7 +182,7 @@ function Model.Rotation(s, fight)
 	end
 	manaSum = manaSum + mana / cast * left
 	for _, t in ipairs(terms) do t.base, t.coef = t.base / C, t.coef / C end
-	return { terms = terms, mana = manaSum / C, fight = fight }
+	return { terms = terms, mana = manaSum / C, castShare = castShare, fight = fight }
 end
 
 -- The rotation the model rates with (Calibrate settles the fight length for levelling).
@@ -231,6 +240,7 @@ function Model.Apply(s, x0, add, remove, weapons)
 	for _, school in ipairs(SCHOOLS) do add("SP_" .. school, (d.SP or 0) + (d["SP_" .. school] or 0) + spFromStats) end
 	add("HEAL", (d.HEAL or 0) + (c.intHeal or 0) * int + (c.spiHeal or 0) * spi)
 	add("HIT", d.HIT); add("SHIT", (d.HIT or 0) + (d.SHIT or 0))
+	add("RHIT", d.RHIT); add("MHIT", d.MHIT)
 	add("HASTE", d.HASTE); add("MHASTE", d.MHASTE)
 	-- 0.05 block value a point of Strength (wowsims/forever core/character.go)
 	add("EXP", d.EXP); add("DEF", d.DEF); add("PARRY", d.PARRY); add("BLOCK", d.BLOCK); add("BLOCKVAL", (d.BLOCKVAL or 0) + 0.05 * str)
@@ -286,7 +296,7 @@ local function MeleeTables(x, ctx, critY, dualWield, skill)
 	local glanceMult = (gMin + gMax) / 2
 	local supp = (base > 0 and 0.2 * base or 0) + (ctx.d >= 3 and 1.8 or 0)
 	local crit = max(0, (x.CRIT or 0) - supp)
-	local hit = x.HIT or 0
+	local hit = (x.HIT or 0) + (x.MHIT or 0)
 	-- white swings: one roll over miss, dodge, parry, glancing, crit, hit
 	local missW = max(0, miss + (dualWield and 19 or 0) - hit)
 	local left = max(0, 100 - missW - dodge - parry - glance)
@@ -331,17 +341,23 @@ end
 --     Demonic Brand each branded hit adds (level - 26) x 1.5 + 15.5 + 0.078 x your spell damage of the brand's
 --     school (Fire for the Imp, Shadow for the others)
 --   hunter pets: 10% of your higher attack power, your higher crit, your hit and expertise (hunter/pets.go); with
---     Summon Hawk about 3 hawks, each 80% of (ranged attack power + 14 x main-hand dps) at 60 per dps, with the
+--     Summon Hawk about 3 hawks, each 80% of (ranged attack power + 14 x main-hand dps) at 112 per dps, with the
 --     pet's whole crit (hotfix 2026-11-25; hunter/summon_hawk.go)
 -- The pet's own damage is a share of a mob of your level's (ExpectedStat; estimates: 0.6 for a demon, 1.25 for
 -- a happy hunter pet). Only the ratio to what it inherits matters: Calibrate scales the part to its share.
+-- 2026-12-08: the pet scaling auras 415429 and 416189 apply -17% to auto attacks.
+-- Demonic Brand and the separately fitted hawk swings do not inherit this modifier.
+local PET_AUTO = 0.83
+local HAWK_LOG_BONUS = 1.20 * 1.02 -- Unleashed Fury and Focused Fire in the measured swings
 function Model.PetDPS(s, x, ctx)
 	local L = min(60, s.level)
 	local _, mobDPS = Model.Creature(L)
+	-- Our older ExpectedStat export predates the 20% increase used in the pet fits.
+	mobDPS = mobDPS * Model.OUTDOOR_DAMAGE
 	local c = s.conv or {}
 	if s.class == "WARLOCK" then
 		local spEff = max(x.SP_SHADOW or 0, x.SP_FIRE or 0)
-		local dps = 0.6 * mobDPS + 0.8 * 0.17 * spEff / 14
+		local dps = (0.6 * mobDPS + 0.8 * 0.17 * spEff / 14) * PET_AUTO
 		local brand = c.brand or 0
 		if brand > 0 and L >= 26 then
 			local school = c.petFamily == "Imp" and "SP_FIRE" or "SP_SHADOW"
@@ -352,12 +368,13 @@ function Model.PetDPS(s, x, ctx)
 		return dps
 	end
 	if s.class == "HUNTER" then
-		local land = 1 - (max(0, (ctx.d >= 3 and 8 or 5) - (x.HIT or 0)) + max(0, 5 - (x.EXP or 0))) / 100
+		local hit = max(0, (x.HIT or 0) + (x.RHIT or 0))
+		local land = 1 - (max(0, (ctx.d >= 3 and 8 or 5) - hit) + max(0, 5 - (x.EXP or 0))) / 100
 		local crit = max(x.CRIT or 0, x.RCRIT or 0)
-		local dps = (1.25 * mobDPS + 0.1 * max(x.AP or 0, x.RAP or 0) / 14) * land * (1 + crit / 100)
+		local dps = (1.25 * mobDPS + 0.1 * max(x.AP or 0, x.RAP or 0) / 14) * PET_AUTO * land * (1 + crit / 100)
 		if c.hawk and L >= 25 then
 			local mh = x.mh and x.mh.dps or 0.5
-			dps = dps + 3 * (0.153 * mobDPS + 0.8 * ((x.RAP or 0) + 14 * mh) / 60) * land * (1 + crit / 100)
+			dps = dps + 3 * (0.125 * mobDPS + 0.8 * ((x.RAP or 0) + 14 * mh) / 112) / HAWK_LOG_BONUS * land * (1 + crit / 100)
 		end
 		return dps
 	end
@@ -392,7 +409,7 @@ function Model.Parts(s, x, ctx)
 		local isWand = r and r.sub == 19
 		local TR = MeleeTables(x, ctx, spec.critY, false, Skill(x, r))
 		-- ranged attacks and wands roll the ranged table: physical hit lowers their miss, spell hit does nothing
-		local hitR = 1 - max(0, TR.miss - (x.HIT or 0)) / 100
+		local hitR = 1 - max(0, TR.miss - (x.HIT or 0) - (x.RHIT or 0)) / 100
 		if comps.ranged or comps.shots then
 			-- no bow, gun or crossbow: no shots at all (the first one is rated against a typical one of your level)
 			local hasBow = r and not isWand
@@ -600,7 +617,6 @@ function Model.LevelCycle(s, x, n)
 	mobDPS = mobDPS * Model.OUTDOOR_DAMAGE
 	local cal = s.calib
 	local spec = s.spec
-	local comps = Model.Comps(s)
 	local filler = Model.Filler(s)
 	-- your damage per second in absolute numbers (Model.AbsDPS). With the same kinds of damage before and after
 	-- (no first bow, no first wand), the detailed model's change is applied to it, which also counts crit on
@@ -641,7 +657,7 @@ function Model.LevelCycle(s, x, n)
 		local _, cost, cast = Model.SpellRank(name, L)
 		local rot = filler and Model.Rot(s)
 		if cost then
-			local share = filler and ((comps.spell or 0) + (comps.heal or 0)) or (spec.manaUse or 0.3)
+			local share = rot and rot.castShare or (spec.manaUse or 0.3)
 			manaSpent = (rot and rot.mana or cost / cast) * share * fight
 		end
 		manaSpent = math.max(0, manaSpent - (x.REGEN_IC or 0) * fight - (x.REGEN_OOC or 0) * Model.TRAVEL)

@@ -23,7 +23,7 @@ local GetItemStats = (C_Item and C_Item.GetItemStats) or GetItemStats
 Items.GetItemInfo, Items.GetItemInfoInstant = GetItemInfo, GetItemInfoInstant
 
 -- Rating for 1% on WoW Forever (wowsims/forever ui/sim/constants/mechanics.ts).
-local RATING = { CRIT = 14, SCRIT = 14, HIT = 10, SHIT = 10, HASTE = 10, EXP = 10, DODGE = 12, PARRY = 15, BLOCK = 5 }
+local RATING = { CRIT = 14, SCRIT = 14, HIT = 10, MHIT = 10, RHIT = 10, SHIT = 10, HASTE = 10, EXP = 10, DODGE = 12, PARRY = 15, BLOCK = 5 }
 
 local STAT_KEYS = {
 	STRENGTH = "STR", AGILITY = "AGI", STAMINA = "STA", INTELLECT = "INT", SPIRIT = "SPI",
@@ -32,7 +32,7 @@ local STAT_KEYS = {
 	SPELL_POWER = "SP", SPELL_DAMAGE_DONE = "SP", SPELL_HEALING_DONE = "HEAL",
 	MANA_REGENERATION = "MP5", POWER_REGEN0 = "MP5", HEALTH_REGEN = "HP5", HEALTH = "HP", MANA = "MANA",
 	CRIT = "CRIT", CRIT_MELEE = "CRIT", CRIT_RANGED = "CRIT", CRIT_SPELL = "SCRIT",
-	HIT = "HIT", HIT_MELEE = "HIT", HIT_RANGED = "HIT", HIT_SPELL = "SHIT",
+	HIT = "HIT", HIT_MELEE = "MHIT", HIT_RANGED = "RHIT", HIT_SPELL = "SHIT",
 	HASTE = "HASTE", SPELL_HASTE = "HASTE", EXPERTISE = "EXP",
 	DEFENSE_SKILL = "DEF", DODGE = "DODGE", PARRY = "PARRY", BLOCK = "BLOCK", BLOCK_VALUE = "BLOCKVAL",
 	SPELL_PENETRATION = "SPEN",
@@ -62,6 +62,8 @@ local PCT_RULES = {
 	{ "critical strike with spells by (%d+%.?%d*)%%", "SCRIT" },
 	{ "critical strike[^%d]* by (%d+%.?%d*)%%", "CRIT" },
 	{ "hit with spells by (%d+%.?%d*)%%", "SHIT" },
+	{ "chance to hit with ranged attacks by (%d+%.?%d*)%%", "RHIT" },
+	{ "chance to hit with melee attacks by (%d+%.?%d*)%%", "MHIT" },
 	{ "chance to hit[^%d]* by (%d+%.?%d*)%%", "HIT" },
 	{ "dodged or parried by (%d+%.?%d*)%%", "EXP" },
 	{ "attack and casting speed by (%d+%.?%d*)%%", "HASTE" },
@@ -269,7 +271,7 @@ end)
 Items.LABELS = {
 	STR = "Strength", AGI = "Agility", STA = "Stamina", INT = "Intellect", SPI = "Spirit", ARMOR = "Armor",
 	HP = "Health", MANA = "Mana", AP = "Attack Power", RAP = "Ranged Attack Power", FAP = "Feral Attack Power",
-	SP = "Spell Damage", HEAL = "Healing", CRIT = "Crit", SCRIT = "Spell Crit", HIT = "Hit", SHIT = "Spell Hit",
+	SP = "Spell Damage", HEAL = "Healing", CRIT = "Crit", SCRIT = "Spell Crit", HIT = "Hit", MHIT = "Melee Hit", RHIT = "Ranged Hit", SHIT = "Spell Hit",
 	HASTE = "Haste", MHASTE = "Attack Speed", EXP = "Expertise", DEF = "Defense", DODGE = "Dodge", PARRY = "Parry",
 	BLOCK = "Block", BLOCKVAL = "Block Value", MP5 = "Mana/5s", HP5 = "Health/5s", DPS = "Weapon DPS",
 	SP_HOLY = "Holy Damage", SP_FIRE = "Fire Damage", SP_NATURE = "Nature Damage", SP_FROST = "Frost Damage",
@@ -278,7 +280,7 @@ Items.LABELS = {
 for name, sub in pairs(WEAPON_SKILLS) do
 	Items.LABELS["WSKILL_" .. sub] = name:gsub("(%a)(%a*)", function(a, b) return a:upper() .. b end) .. " Skill"
 end
-Items.PERCENT = { CRIT = true, SCRIT = true, HIT = true, SHIT = true, HASTE = true, MHASTE = true, EXP = true,
+Items.PERCENT = { CRIT = true, SCRIT = true, HIT = true, MHIT = true, RHIT = true, SHIT = true, HASTE = true, MHASTE = true, EXP = true,
 	DODGE = true, PARRY = true, BLOCK = true }
 Items.SCHOOLS = SCHOOLS
 

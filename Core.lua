@@ -245,7 +245,8 @@ GL:On("PLAYER_ENTERING_WORLD", function() GL:Invalidate() end)
 ---------------------------------------------------------------------------
 SLASH_UPGRADEBROKER1, SLASH_UPGRADEBROKER2 = "/upgradebroker", "/ub"
 SlashCmdList.UPGRADEBROKER = function(msg)
-	msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	msg = msg:gsub("^%a+", string.lower)
 	if msg == "options" or msg == "config" then
 		GL:OpenOptions()
 	elseif msg:find("^item") or msg:find("|Hitem:") then
@@ -263,12 +264,12 @@ SlashCmdList.UPGRADEBROKER = function(msg)
 			GL:Print("No saved character named " .. tostring(name) .. ".")
 		end
 	elseif msg:find("^set ") then
-		GL.Options:Toggle(msg:match("^set%s+(%S+)"))
+		GL.Options:Toggle(msg:lower():match("^set%s+(%S+)"))
 	elseif msg == "debug" then
 		GL.Character:Dump()
 	elseif msg == "record" then
 		GL.Record:Start()
-	elseif msg == "record clear" then
+	elseif msg:lower() == "record clear" then
 		GL.Record:Clear()
 	else
 		GL.Window:Toggle()
