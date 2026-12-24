@@ -50,8 +50,7 @@ function Scanner:CanScan()
 	return true
 end
 
--- itemID:suffix, so "of the Owl" and "of the Bear" are kept apart
--- itemID:suffix:bonus IDs. On WoW Forever "of the Whale" and friends are bonus IDs in the link
+-- itemID:suffix:bonus IDs[:eEnchant]. On WoW Forever "of the Whale" and friends are bonus IDs in the link
 -- (item:12030::::::::35:1490:::1:12719), so they are part of the key; otherwise every variant of an item would
 -- collapse into its cheapest one.
 local function KeyOf(link)
@@ -63,7 +62,9 @@ local function KeyOf(link)
 	local n = tonumber(fields[12] or "") or 0
 	local bonus = {}
 	for i = 1, n do bonus[#bonus + 1] = fields[12 + i] or "" end
+	local enchant = tonumber(fields[1]) or 0
 	return id .. ":" .. suffix .. (n > 0 and (":" .. table.concat(bonus, ".")) or "")
+		.. (enchant > 0 and (":e" .. enchant) or "")
 end
 Scanner.KeyOf = KeyOf
 

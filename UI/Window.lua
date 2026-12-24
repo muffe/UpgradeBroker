@@ -156,7 +156,7 @@ local function MakeCandRow(parent)
 			self.icon:SetSize(14, 14)
 			self.icon:SetPoint("BOTTOMLEFT", self, "LEFT", 19, 1)
 			self.icon2:SetItem(off)
-			self.name2:SetText(off.name)
+			self.name2:SetText(off.displayName or off.name)
 		else
 			self.icon:SetSize(20, 20)
 			self.icon:SetPoint("LEFT", 16, 0)
@@ -636,7 +636,7 @@ local function FillList()
 			r.icon:Show(); r.icon:SetItem(e.item)
 			r.lvl:SetText(e.later and ("L" .. e.reqLevel) or "")
 			r:SetPair(e.res.offFromScan)
-			r.name:SetText(e.item.name)
+			r.name:SetText(e.item.displayName or e.item.name)
 			SetGainText(r.gain, e)
 			r.price:SetWidth(40)
 			r.price:SetText(GL.MoneyShort(e.price))
@@ -684,7 +684,7 @@ end
 
 local function ReplacedText(e)
 	local names = {}
-	for _, it in ipairs(e.res.replaced or {}) do names[#names + 1] = it.name end
+	for _, it in ipairs(e.res.replaced or {}) do names[#names + 1] = it.displayName or it.name end
 	return #names > 0 and table.concat(names, " + ") or nil
 end
 
@@ -762,7 +762,7 @@ local function FillDetail()
 			h.icon:SetAlpha(d.out and 1 or 0.45)
 			h.link = d.item and d.item.link
 			h.l1:SetText((d.label or ""):upper() .. (d.item and d.out and #shown > 1 and "  \194\183  REPLACED" or ""))
-			h.l2:SetText(d.item and d.item.name or "Empty slot")
+			h.l2:SetText(d.item and (d.item.displayName or d.item.name) or "Empty slot")
 			T.Color(h.l2, (d.item and d.out) and C.text or C.sec)
 		end
 	end
@@ -789,7 +789,7 @@ local function FillDetail()
 			r:Show()
 			r.icon:SetItem(c.item)
 			r:SetPair(c.res.offFromScan)
-			r.name:SetText(c.item.name)
+			r.name:SetText(c.item.displayName or c.item.name)
 			r.tag:SetText(c.later and ("Level " .. c.reqLevel) or "")
 			-- a second decimal where neighbours would otherwise look the same (+0.7% / +0.7%)
 			local two = false
@@ -939,10 +939,10 @@ local function FillDetail()
 		if it == e.res.offFromScan then
 			notes[#notes + 1] = "Total for both: " .. GL.Money(e.price)
 		elseif it ~= e.item then
-			notes[#notes + 1] = "Paired with " .. it.name .. " from your bags."
+			notes[#notes + 1] = "Paired with " .. (it.displayName or it.name) .. " from your bags."
 		end
 	end
-	if e.item.effect then notes[#notes + 1] = "Special effects are not counted." end
+	notes[#notes + 1] = GL.Compare.EffectNote(e.res)
 	if e.item.set then notes[#notes + 1] = "Set bonuses are not counted." end
 	w.note:SetText(table.concat(notes, "  "))
 end

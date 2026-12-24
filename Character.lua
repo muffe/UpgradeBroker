@@ -193,10 +193,13 @@ end
 local function Weapon(item, formSpeed, level)
 	if formSpeed then
 		local dps = item and item.stats.DPS or 0.9 * (level or 1)
-		return { dps = dps, speed = formSpeed, form = true }
+		-- Flat enchants add damage once per paw hit, regardless of the weapon's speed (EV-0041).
+		if item and item.enchantDamage then dps = dps + item.enchantDamage * (1 / formSpeed - 1 / item.stats.SPEED) end
+		return { dps = dps, speed = formSpeed, form = true, proc = item and item.proc, enchantProc = item and item.enchantProc }
 	end
 	if not item or not item.stats.DPS then return nil end
-	return { dps = item.stats.DPS, speed = item.stats.SPEED or 2.5, kind = item.kind, sub = item.subclassID }
+	return { dps = item.stats.DPS, speed = item.stats.SPEED or 2.5, kind = item.kind, sub = item.subclassID,
+		proc = item.proc, enchantProc = item.enchantProc, enchantDamage = item.enchantDamage }
 end
 Character.Weapon = Weapon
 Character.FORM_SPEED = { CAT = 1.0, BEAR = 2.5 }

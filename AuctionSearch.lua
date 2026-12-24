@@ -47,8 +47,7 @@ function Scanner:Drop(key)
 	self:Split()
 end
 -- Every search in the auction house (yours, a shopping list, Search Auction House) brings fresh lowest prices
--- that replace the scan's. Variants ("of the Owl", "of the Bear") are told apart by name: item ID and name are
--- unique among the scanned kinds.
+-- that replace the scan's. A browse price cannot identify an enchant or distinguish identical names.
 -- itemID -> { [name] = key } of the saved scan, built again when the scan changes
 local index
 local function KeysById(data)
@@ -57,7 +56,11 @@ local function KeysById(data)
 	for key, e in pairs(data.items) do
 		local id = tonumber(key:match("^(%d+)"))
 		local name = e:match("|h%[(.-)%]|h")
-		if id and name then map[id] = map[id] or {}; map[id][name] = key end
+		if id and name then
+			map[id] = map[id] or {}
+			local enchant = tonumber(e:match("item:%d+:(%d+)")) or 0
+			map[id][name] = enchant == 0 and map[id][name] == nil and key or false
+		end
 	end
 	index = { data = data, version = Scanner.version, map = map }
 	return map

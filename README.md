@@ -26,7 +26,8 @@ Each item gets one percentage showing how much stronger the character gets.
 
 - **Leveling:** Mostly more kills per hour from a kill cycle (fighting, walking, eating and drinking, sitting down) built on WoW Forever game data (mob health and damage per level, food and water, main spell ranks), plus a small share for survival.
 - **Raiding:** Damage on a boss three levels above you, or healing for healers. Combat rules come from [wowsims/forever](https://github.com/wowsims/forever).
-- **Not counted:** Item use effects, item procs, and set bonuses. Spell rotations are estimates.
+- Weapon ratings include supported permanent enchants and estimates for measured weapon procs on auto attacks. The scan keeps enchanted offers separate.
+- Unsupported effects, on-use abilities and set bonuses are excluded. Spell rotations are estimates.
 
 See [docs/leveling-model.md](docs/leveling-model.md) for the leveling math and data sources.
 
@@ -70,6 +71,12 @@ Without the Auction House open (scan cooldown, or after a `/reload`) the recordi
 
 ```sh
 python3 tools/gen_leveling.py <csv-folder> Data/Leveling.lua
+```
+
+For weapon effects, use the Forever 1.60.1.71619 exports of ItemEffect, ItemXItemEffect, SpellEffect, SpellMisc and SpellDuration with the same `f_` filename prefix. The generator pairs them with [measured WoWSims weapon rates](https://github.com/wowsims/forever/blob/01cab7d4ddbcf7286f5e1dbe07d991d0d4273966/tools/database/overrides/weapon_procs.go).
+
+```sh
+python3 tools/gen_weapon_effects.py <csv-folder> <path-to-weapon_procs.go> Data/WeaponEffects.lua
 ```
 
 ### Releases

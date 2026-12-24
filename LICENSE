@@ -21,8 +21,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ---------------------------------------------------------------------------
-Combat rules and class constants in Model.lua and Data/Classes.lua follow
+Combat rules, class constants and weapon proc rates follow
 wowsims/forever (https://github.com/wowsims/forever), MIT License,
 Copyright (c) 2022 wowsims team.
 Data/Leveling.lua is generated from WoW Forever game tables published on
-wago.tools (tools/gen_leveling.py).
+wago.tools (tools/gen_leveling.py). Data/WeaponEffects.lua combines game
+tables with measured wowsims/forever rates (tools/gen_weapon_effects.py).

@@ -91,7 +91,7 @@ function T.Item(link, def) T.items[link] = def; return link end
 
 function T.Load(root)
 	local GL = {}
-	for _, f in ipairs({ "Core.lua", "Data/Classes.lua", "Data/Specs.lua", "Data/Leveling.lua", "Items.lua", "Character.lua", "Model.lua", "Compare.lua" }) do
+	for _, f in ipairs({ "Core.lua", "Data/Classes.lua", "Data/Specs.lua", "Data/Leveling.lua", "Data/WeaponEffects.lua", "Items.lua", "Character.lua", "Model.lua", "Compare.lua" }) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("UpgradeBroker", GL)
 	end

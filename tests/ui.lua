@@ -325,6 +325,26 @@ try("a search tells variants apart by name", function()
 	C_AuctionHouse.GetBrowseResults = function() return {} end
 	C_AuctionHouse.GetItemKeyInfo = nil
 end)
+try("a browse price cannot overwrite enchanted variants", function()
+	local data, key = GL.Scanner:Data(), GL.Scanner.KeyOf
+	local bare = "|Hitem:2208::::::::35:1490:::1:12729|h[Poniard]|h"
+	local fiery = bare:gsub("2208:", "2208:803")
+	assert(key(bare) == key(bare:gsub("2208:", "2208:0")))
+	assert(key(fiery) == key(bare) .. ":e803" and key(fiery):find("12729", 1, true))
+	data.items[key(bare)], data.items[key(fiery)] = "1000|" .. bare, "6000|" .. fiery
+	GL.Scanner.version = GL.Scanner.version + 1
+	C_AuctionHouse.GetBrowseResults = function() return { { itemKey = { itemID = 2208 }, minPrice = 500 } } end
+	C_AuctionHouse.GetItemKeyInfo = function() return { itemName = "Poniard" } end
+	GL:Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(data.items[key(bare)] == "1000|" .. bare and data.items[key(fiery)] == "6000|" .. fiery)
+	data.items[key(bare)] = nil
+	GL.Scanner.version = GL.Scanner.version + 1
+	C_AuctionHouse.GetItemKeyInfo = nil
+	GL:Fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(data.items[key(fiery)] == "6000|" .. fiery)
+	data.items[key(fiery)] = nil
+	C_AuctionHouse.GetBrowseResults = function() return {} end
+end)
 try("a slot with nothing under the limit shows where upgrades start", function()
 	T.Reset({ level = 35, class = "WARLOCK", className = "Warlock", stats = { 30, 35, 80, 110, 105 }, hp = 1300, mana = 1800,
 		spAll = 20, scrit = 6, armor = 420, regen = 14, regenIC = 0 })

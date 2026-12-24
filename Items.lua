@@ -121,7 +121,9 @@ local function ReadTooltip(link, out, meta)
 			if meta.classID ~= 4 and rc and rt and (rc.r or 0) > 0.9 and (rc.g or 1) < 0.25 and (rc.b or 1) < 0.25 then
 				meta.blocked = rt
 			end
-			if t:find("^use:") or t:find("^chance on hit") then
+			if t:find("^enchanted: ") then
+				meta.enchantName = raw:match(": (.+)")
+			elseif t:find("^use:") or (t:find("^chance on hit") and not meta.proc) then
 				meta.effect = true
 			elseif t:find("^set:") or t:find("^%(%d+%) set") then
 				meta.set = true
@@ -218,6 +220,46 @@ local cache = {}       -- [link] = item
 local waiting = {}     -- [itemID] = GetTime() of the request while the client loads it
 function Items.ClearCache() cache = {} end
 
+-- Permanent weapon enchants, by the second field of the item link (SpellItemEnchantment, Forever 1.60.1.71619).
+local DAMAGE = {
+	[241] = 2, [250] = 1, [805] = 4, [864] = 4, [943] = 3, [963] = 7, [1896] = 9, [1897] = 5, [8205] = 6,
+	[30] = 1, [32] = 2, [33] = 3, [663] = 5, [664] = 7, [7657] = 10, [7944] = 10,
+}
+local STATS = {
+	[723] = { INT = 5 }, [851] = { SPI = 5 }, [1903] = { SPI = 9 }, [1904] = { INT = 9 },
+	[2443] = { SP_FROST = 15 }, [2504] = { SP = 30, HEAL = 30 }, [2505] = { HEAL = 55, SP = 19 },
+	[2523] = { RHIT = 3 }, [2563] = { STR = 15 }, [2564] = { AGI = 15 }, [2567] = { SPI = 22 },
+	[2568] = { INT = 22 }, [2646] = { AGI = 25 }, [7662] = { SP = 65, HEAL = 65 }, [8057] = { RHIT = 3 },
+	[8211] = { SP = 55, HEAL = 55 }, [8212] = { HEAL = 100, SP = 34 }, [8215] = { STR = 25 }, [8720] = { RCRIT = 2 },
+}
+-- wowsims/forever EV-0130 and EV-0135. SpellEffect 13897 and 20007 give average amounts.
+local ENCHANT_PROCS = {
+	[803] = { name = "Fiery Weapon", ppm = 6, damage = 40 },
+	[1900] = { name = "Crusader", ppm = 1, heal = 100, buff = { STR = 100 }, duration = 15 },
+}
+
+local function Enchant(item, id)
+	local stats, damage, bonus = item.stats, DAMAGE[id], STATS[id]
+	item.enchantProc = ENCHANT_PROCS[id]
+	local label
+	if damage and stats.DPS then
+		-- Per hit on this weapon only. WDMG from other equipment affects both hands.
+		item.enchantDamage = damage
+		stats.DPS = stats.DPS + damage / stats.SPEED
+		label = "+" .. damage .. " damage"
+	elseif bonus then
+		for k, amount in pairs(bonus) do
+			stats[k] = (stats[k] or 0) + amount
+			if not label or k == "HEAL" then label = "+" .. amount .. (Items.PERCENT[k] and "% " or " ") .. Items.LABELS[k] end
+		end
+	elseif item.enchantProc then
+		label = item.enchantProc.name
+	else
+		item.unrated = true
+	end
+	item.displayName = item.name .. " (" .. (item.enchantName or label or ("Enchant " .. id)) .. ")"
+end
+
 -- An item: { link, id, name, icon, quality, ilvl, reqLevel, equipLoc, slots, kind, classID, subclassID,
 -- stats = {...}, unique, effect, set, blocked, classes, sell }. nil while the client is still loading it
 -- (GL_ITEM_LOADED fires when it arrives) or when it isn't gear.
@@ -237,7 +279,12 @@ function Items.Get(link)
 		end
 		return nil
 	end
-	local stats, raw = {}, GetItemStats and GetItemStats(link) or {}
+	local enchant = classID == 2 and tonumber(link:match("item:%d+:(%d+)")) or 0
+	-- Read the same suffix and bonus IDs without the enchant, so a client that includes it cannot add it twice.
+	local statLink = link
+	if STATS[enchant] or DAMAGE[enchant] then statLink = link:gsub("(item:%d+:)%d+", "%1", 1) end
+	local stats, raw = {}, GetItemStats and GetItemStats(statLink) or {}
+	if statLink ~= link and not next(raw) then raw = GetItemStats and GetItemStats(link) or {} end
 	for k, v in pairs(raw) do
 		local key = KeyOf(k)
 		v = GL.Plain(v)
@@ -250,8 +297,13 @@ function Items.Get(link)
 		reqLevel = reqLevel or 0, equipLoc = equipLoc, slots = EQUIP[equipLoc], kind = KIND[equipLoc],
 		classID = classID, subclassID = subclassID, sell = sell or 0, stats = stats,
 	}
+	if classID == 2 then
+		item.proc = GL.WeaponProcs[id]
+		item.unrated = GL.UnknownProcs[id] or (item.proc and item.proc.partial)
+	end
 	if not ReadTooltip(link, stats, item) then return nil end
 	if stats.DPS and not stats.SPEED then stats.SPEED = 2.5 end
+	if enchant > 0 then Enchant(item, enchant) end
 	if (C_Item and C_Item.GetItemUniquenessByID) then
 		local ok, isUnique, _, limit = pcall(C_Item.GetItemUniquenessByID, id)
 		if ok and (isUnique or limit == 1) then item.unique = true end
@@ -271,7 +323,7 @@ end)
 Items.LABELS = {
 	STR = "Strength", AGI = "Agility", STA = "Stamina", INT = "Intellect", SPI = "Spirit", ARMOR = "Armor",
 	HP = "Health", MANA = "Mana", AP = "Attack Power", RAP = "Ranged Attack Power", FAP = "Feral Attack Power",
-	SP = "Spell Damage", HEAL = "Healing", CRIT = "Crit", SCRIT = "Spell Crit", HIT = "Hit", MHIT = "Melee Hit", RHIT = "Ranged Hit", SHIT = "Spell Hit",
+	SP = "Spell Damage", HEAL = "Healing", CRIT = "Crit", RCRIT = "Ranged Crit", SCRIT = "Spell Crit", HIT = "Hit", MHIT = "Melee Hit", RHIT = "Ranged Hit", SHIT = "Spell Hit",
 	HASTE = "Haste", MHASTE = "Attack Speed", EXP = "Expertise", DEF = "Defense", DODGE = "Dodge", PARRY = "Parry",
 	BLOCK = "Block", BLOCKVAL = "Block Value", MP5 = "Mana/5s", HP5 = "Health/5s", DPS = "Weapon DPS",
 	SP_HOLY = "Holy Damage", SP_FIRE = "Fire Damage", SP_NATURE = "Nature Damage", SP_FROST = "Frost Damage",
@@ -280,7 +332,7 @@ Items.LABELS = {
 for name, sub in pairs(WEAPON_SKILLS) do
 	Items.LABELS["WSKILL_" .. sub] = name:gsub("(%a)(%a*)", function(a, b) return a:upper() .. b end) .. " Skill"
 end
-Items.PERCENT = { CRIT = true, SCRIT = true, HIT = true, MHIT = true, RHIT = true, SHIT = true, HASTE = true, MHASTE = true, EXP = true,
+Items.PERCENT = { CRIT = true, RCRIT = true, SCRIT = true, HIT = true, MHIT = true, RHIT = true, SHIT = true, HASTE = true, MHASTE = true, EXP = true,
 	DODGE = true, PARRY = true, BLOCK = true }
 Items.SCHOOLS = SCHOOLS
 

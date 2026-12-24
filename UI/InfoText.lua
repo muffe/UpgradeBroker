@@ -21,11 +21,11 @@ GL.InfoText = {
 		},
 		{
 			heading = "Reading the breakdown",
-			body = "While leveling, three rows show Kills/hour, Survival, and \"Per kill\" seconds saved fighting and resting.\n- Each changed stat lists its share (like \"+14 Shadow Damage +2.9%\"), adding up to the total. Smaller stats group into \"Other stats\".\n- Weapon or shield changes get their own line.\n- Amber items marked \"Level 37\" need a higher level. Check before you buy, especially for an alt.\n- The footer under the slot list (like \"All 9 upgrades  +11%  8g 40s\") shows all listed upgrades worn at once (computed together, not added up) with the total price. Gear that needs a higher level is left out.",
+			body = "While leveling, three rows show Kills/hour, Survival, and \"Per kill\" seconds saved fighting and resting.\n- Each changed stat lists its share (like \"+14 Shadow Damage +2.9%\"), adding up to the total. Smaller stats group into \"Other stats\".\n- Weapon procs use measured rates on landed auto attacks. Supported permanent enchants count on the weapon that carries them.\n- Amber items marked \"Level 37\" need a higher level. Check before you buy, especially for an alt.\n- The footer under the slot list (like \"All 9 upgrades  +11%  8g 40s\") shows all listed upgrades worn at once (computed together, not added up) with the total price. Gear that needs a higher level is left out.",
 		},
 		{
 			heading = "What is not counted",
-			body = "- Item use effects, item procs and set bonuses.\n- Overhealing and individual boss mechanics. Spell rotations are estimates.\nGood to know:\n- Stamina scores low while leveling. You eat back lost health anyway, so it mostly saves stops and helps on bad pulls.\n- Spell damage scores high because Blizzard lowered base spell damage.",
+			body = "- On-use effects, unsupported procs, procs from special attacks and set bonuses.\n- Overhealing and individual boss mechanics. Spell rotations are estimates.\nGood to know:\n- Stamina scores low while leveling. You eat back lost health anyway, so it mostly saves stops and helps on bad pulls.\n- Spell damage scores high because Blizzard lowered base spell damage.",
 		},
 	},
 }

@@ -614,5 +614,122 @@ check("prot 60: defense lowers boss crits on top of avoidance",
 	GL.Model.Survival(st60, defX, ctxT) / GL.Model.Survival(st60, xt0, ctxT) > GL.Model.Survival(st60, defX, ctxL) / GL.Model.Survival(st60, xt0, ctxL) + 0.001)
 GL.cdb.mode = nil
 
+do
+	local M = GL.Model
+	local function sword(id, enchant, speed, str)
+		return T.Item("item:" .. id .. ":" .. (enchant or "") .. ":", {
+			name = "Sword", equipLoc = "INVTYPE_WEAPON", classID = 2, subclassID = 7,
+			stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20, ITEM_MOD_STRENGTH_SHORT = str },
+			lines = { { leftText = "", rightText = "Speed " .. (speed or "2.00") } },
+		})
+	end
+	local bare, fiery, crusader = sword(2208), sword(2208, 803), sword(2208, 1900)
+	local function warrior(main, off, mode)
+		T.Reset({ level = 35, class = "WARRIOR", className = "Warrior", stats = { 90, 60, 80, 30, 40 },
+			ap = 200, armor = 1200, hp = 1400, dw = off ~= nil })
+		T.equipped[16], T.equipped[17] = main, off
+		GL.cdb.spec, GL.cdb.mode = "ARMS", mode or "level"
+		GL.Character:Invalidate()
+		return GL.Character:Get()
+	end
+	warrior(bare)
+	local fire = rate(fiery)
+	local extra = fire.gain.cycle.dps - fire.gain.cycle0.dps
+	check("Fiery Weapon adds 40 damage at 6 PPM on 85% landed swings", math.abs(extra - 3.4) < 1e-8)
+	check("the breakdown names the proc separately", GL.Compare.Contributions(fire)[1].key == "PROCS")
+	warrior(fiery)
+	local lost = rate(bare)
+	check("losing an equipped enchant reverses the DPS change", math.abs(lost.gain.cycle0.dps - lost.gain.cycle.dps - extra) < 1e-8)
+	check("the same proc is neutral on both sides", math.abs(rate(fiery).gain.cycle.dps - fire.gain.cycle.dps) < 1e-8)
+	local damage = GL.Items.Get(sword(2208, 805))
+	check("flat damage stays on the enchanted hand", damage.stats.DPS == 22 and not damage.stats.WDMG
+		and GL.Items.Get(bare).stats.DPS == 20 and damage.displayName:find("+4", 1, true))
+	check("feral flat damage uses paw speed", GL.Character.Weapon(damage, 1).dps == 24
+		and GL.Character.Weapon(damage, 2.5).dps == 21.6)
+	sword(990001, nil, nil, 5)
+	check("the client's enchanted strength is counted once", GL.Items.Get(sword(990001, 2563, nil, 20)).stats.STR == 20)
+	warrior(bare)
+	local unknown = rate(sword(2208, 7940))
+	check("unknown enchants are flagged without an invented bonus", GL.Compare.EffectNote(unknown) and math.abs(unknown.gain.total) < 1e-8)
+	local frost, winter = GL.Items.Get(sword(3854)), GL.Items.Get(sword(10623))
+	check("a shared spell cannot lend its rate to another weapon", frost.unrated and not frost.proc
+		and winter.proc.damage == 50 and winter.proc.ppm == 3 and winter.unrated)
+	local dagger = rate(sword(6660))
+	check("Julie's Dagger saves health without changing damage", dagger.gain.cycle.hpLost < dagger.gain.cycle0.hpLost
+		and math.abs(dagger.gain.dmg) < 1e-8 and dagger.gain.total > 0)
+	local blade = rate(sword(1982, 803))
+	check("a weapon and its enchant can both proc", math.abs(blade.gain.cycle.dps - blade.gain.cycle0.dps
+		- extra - 231 * 1.95 * 0.85 / 60) < 1e-8)
+	local dot = rate(sword(809)).gain
+	local dotDPS = dot.cycle.dps - dot.cycle0.dps
+	check("a refreshed bleed cannot deal five full ticks on every proc", dotDPS > 0 and dotDPS < 31 * 5 * 0.85 / 60)
+	check("Thrash Blade's extra attack helps", rate(sword(17705)).gain.total > 0)
+	local s = warrior(crusader)
+	local x = M.Calibrate(s).x0
+	local short = s.base.buffed.STR - x.STR
+	check("Crusader heals and grants temporary strength", s.base.procHPS > 0 and short > 0 and short < 100 and rate(bare).gain.total < 0)
+	s = warrior(crusader, nil, "endgame")
+	x = M.Calibrate(s).x0
+	check("Crusader has more uptime over a boss fight", s.base.buffed.STR - x.STR > short and rate(bare).gain.total < 0)
+	s = warrior(fiery, sword(990002, 803, "1.50"))
+	x = M.Calibrate(s).x0
+	check("dual wield applies its miss penalty to both proc rolls", math.abs(s.base.procDPS - 2 * 4 * 0.66) < 1e-8)
+	local faster = M.Apply(s, x, { { stats = { HASTE = 10 } } })
+	check("haste increases landed swings, not the chance per swing", math.abs(M.Evaluate(s, faster).procDPS - s.base.procDPS * 1.1) < 1e-8)
+	local unique = GL.Items.Get(sword(990003))
+	unique.unique = true
+	check("enchant variants cannot bypass unique-equipped", not GL.Compare:RatePair(unique, GL.Items.Get(sword(990003, 803)), s))
+	local pair = GL.Compare:RatePair(GL.Items.Get(bare), GL.Items.Get(fiery), s)
+	check("swapping two hands only loses one enchant", math.abs(pair.gain.cycle0.dps - pair.gain.cycle.dps - 4 * 0.66) < 1e-8)
+	T.Reset({ level = 35, class = "MAGE", className = "Mage", stats = { 30, 35, 80, 110, 105 },
+		hp = 1300, mana = 1800, armor = 420 })
+	GL.cdb.spec, GL.cdb.mode = "FROST", "level"
+	T.equipped[16] = bare
+	check("casting spells never rolls an idle sword", math.abs(rate(fiery).gain.total) < 1e-8)
+	local function wand(id)
+		return T.Item("item:" .. id .. ":", { name = "Wand", equipLoc = "INVTYPE_RANGEDRIGHT", classID = 2,
+			subclassID = 19, stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20 } })
+	end
+	T.equipped[18] = wand(990004)
+	local shot = rate(wand(5243)).gain
+	check("Firebelcher rolls only during wand time", math.abs(shot.cycle.dps - shot.cycle0.dps - 28 * 4.05 / 60 * 0.95 * 0.1) < 1e-8)
+	check("Mana Channeling reduces mana spent per kill", rate(wand(18483)).gain.cycle.manaSpent < shot.cycle0.manaSpent)
+	GL.cdb.mode = "endgame"
+	check("a raid mage never rolls a wand proc", math.abs(rate(wand(5243)).gain.total) < 1e-8)
+	T.Reset({ level = 60, class = "HUNTER", className = "Hunter", stats = { 90, 150, 100, 50, 60 },
+		ap = 260, rap = 400, armor = 1700, hp = 2400, mana = 2200 })
+	GL.cdb.spec = "BM"
+	T.equipped[18] = T.Item("item:990005::", { name = "Bow", equipLoc = "INVTYPE_RANGED", classID = 2, subclassID = 2,
+		stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20 } })
+	local scope = rate(T.Item("item:990005:8720:", T.items[T.equipped[18]]))
+	check("a crit scope improves the hunter's ranged attacks", scope.item.stats.RCRIT == 2 and not scope.item.stats.CRIT and scope.gain.total > 0)
+end
+
+-- Hold base weapon stats fixed so each measured effect can be tested independently of gear requirements.
+do
+	local M, tested = GL.Model, 0
+	T.Reset({ level = 35, class = "PALADIN", className = "Paladin", stats = { 90, 60, 80, 60, 40 },
+		ap = 200, armor = 1200, hp = 1400, mana = 1200, parry = 5 })
+	GL.cdb.spec = "RET"
+	for _, mode in ipairs({ "level", "endgame" }) do
+		GL.cdb.mode = mode
+		local s = GL.Character:Build()
+		s.mh = { speed = 2, dps = 20, sub = 7 }
+		local x0 = M.Calibrate(s).x0
+		for id, proc in pairs(GL.WeaponProcs) do
+			local w = { speed = 2, dps = 20, sub = 7, proc = proc }
+			local x = M.Apply(s, x0, {}, {}, { mh = w })
+			local n, g = M.Evaluate(s, x), M.Gain(s, x)
+			assert(proc.ppm > 0 and not GL.UnknownProcs[id] and g.total >= -1e-8 and g.total < math.huge, id)
+			if proc.damage or proc.dot or proc.swings then assert(n.procDPS > 0, id) end
+			if proc.heal or proc.hot then assert(n.procHPS > 0, id) end
+			if proc.buff or proc.mana then assert(n.buffed, id) end
+			assert(math.abs(M.Gain(s, x, true).total) < 1e-8, id)
+			tested = tested + 1
+		end
+	end
+	check("every measured proc in both modes", tested > 0, tested .. " cases")
+end
+
 print(("%d checks, %d failed"):format(n, fails))
 os.exit(fails == 0 and 0 or 1)

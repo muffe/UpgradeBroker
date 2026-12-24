@@ -25,6 +25,25 @@ gain   = (time per kill before / after) x (effective health after / before) ^ 0.
   lives, so a few rounds settle the fight length at your current gear; it then stays fixed for every item. On a boss
   every dot stays up.
 
+## Weapon effects
+
+The comparison reads permanent enchants on the offered and equipped links. Flat damage applies per swing
+of that hand, including each paw hit in cat and bear form. The auction scan keeps the cheapest offer
+per enchant. Browse results with an ambiguous price leave those offers unchanged until the next scan.
+
+The model uses [measured weapon rates](https://github.com/wowsims/forever/blob/01cab7d4ddbcf7286f5e1dbe07d991d0d4273966/tools/database/overrides/weapon_procs.go)
+by item ID and [enchant rates](https://github.com/wowsims/forever/blob/01cab7d4ddbcf7286f5e1dbe07d991d0d4273966/tools/database/overrides/enchant_procs.go)
+by enchant ID. Per landed auto attack, the chance is the measured procs per minute times the base swing
+interval divided by 60, capped at 100%. Haste, misses, dodge, parry, dual wielding and time spent
+shooting or casting change the number of rolls. Special attacks and chains of procs are excluded.
+
+Damage uses the mean spell amount against one target. Physical hits use normal mob armor as an estimate.
+There is no extra roll for proc crits or resists. Healing and mana returns reduce the expected deficit
+after a kill. Temporary buffs start inactive. For a proc rate of `r` per second the chance of a buff
+being active at time `t` is `1 - exp(-r * min(t, duration))`, averaged over the estimated fight.
+Periodic effects lose ticks after the target dies or a refresh replaces the effect. The estimate uses
+the fight length before procs while leveling and 180 seconds for raids.
+
 ## Sources (WoW Forever game data unless noted)
 
 | Input | Value | Source |

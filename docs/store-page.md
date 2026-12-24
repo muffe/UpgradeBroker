@@ -27,7 +27,8 @@ Every item gets one percentage showing how much stronger the character gets.
 
 - **Leveling:** Mostly more kills per hour from a kill cycle (fighting, walking, eating and drinking, sitting down) using WoW Forever game data (mob health and damage per level, food and water, main spell ranks), plus a small share for survival.
 - **Raiding:** Damage on a boss three levels above you, or healing for healers. Combat rules follow [wowsims/forever](https://github.com/wowsims/forever).
-- **Not counted:** Item use effects, item procs, and set bonuses. Spell rotations are estimates.
+- Weapon ratings include supported permanent enchants and estimates for measured weapon procs on auto attacks. The scan keeps enchanted offers separate.
+- Unsupported effects, on-use abilities and set bonuses are excluded. Spell rotations are estimates.
 
 ### Commands
 

@@ -144,7 +144,7 @@ local function Options(s, item)
 			for _, other in ipairs(BagWeapons(s)) do
 				local ok = other.kind == "shield" or other.kind == "held"
 					or ((other.kind == "1h" or other.kind == "ohw") and s.canDualWield)
-				if ok and other ~= item then
+				if ok and other ~= item and not (other.id == item.id and (other.unique or item.unique)) then
 					opt(16, { item, other }, { mh }, { mh = W(item), oh = (other.kind == "1h" or other.kind == "ohw") and W(other) or false },
 						"Main Hand")
 				end
@@ -229,6 +229,7 @@ end
 
 -- A one-hander and an off hand together for the two-hander you wear: a result like Rate's.
 function Compare:RatePair(main, off, s)
+	if main.id == off.id and (main.unique or off.unique) then return nil end
 	local cache = caches[s]
 	if not cache then cache = {}; caches[s] = cache end
 	local key = main.link .. "+" .. off.link
@@ -315,6 +316,16 @@ function Compare.StatDiff(res)
 	return list
 end
 
+function Compare.EffectNote(res)
+	for _, list in ipairs({ res.with, res.replaced }) do
+		for _, it in ipairs(list) do
+			if it.unrated or it.effect then
+				return "Some effects on " .. (it.displayName or it.name) .. " are excluded."
+			end
+		end
+	end
+end
+
 -- Why an item is better: what each changed stat adds on its own, scaled so the parts add up to the total.
 -- Returns the StatDiff list with .pct on every entry, biggest effect first. The weapon swap itself (its
 -- damage per second) counts as the "DPS" entry.
@@ -334,18 +345,32 @@ function Compare.Contributions(res)
 	end
 	local xw = Model.Apply(s, x0, bare(res.with), bare(res.replaced), res.weapons)
 	local gw = Model.Gain(s, xw).total
-	local dps = 0
-	for _, it in ipairs(res.with or {}) do dps = dps + (it.stats.DPS or 0) end
-	for _, it in ipairs(res.replaced or {}) do dps = dps - (it.stats.DPS or 0) end
+	local dps, procs = 0, false
+	for _, items in ipairs({ res.with, res.replaced }) do
+		for _, it in ipairs(items) do
+			dps = dps + (items == res.with and 1 or -1) * (it.stats.DPS or 0)
+			procs = procs or it.proc or it.enchantProc
+		end
+	end
+	local weapon = gw
+	if procs then
+		-- Remove procs from both loadouts to isolate their contribution, including lost effects.
+		weapon = Model.Gain(s, xw, true).total - Model.Gain(s, x0, true).total
+		if math.abs(gw - weapon) >= 0.05 then
+			list[#list + 1] = { key = "PROCS", delta = 0, pct = gw - weapon, text = "Weapon procs" }
+		else
+			weapon = gw
+		end
+	end
 	local shieldChange = (xw.shield and true or false) ~= (x0.shield and true or false)
-	if math.abs(gw) >= 0.05 then
+	if math.abs(weapon) >= 0.05 then
 		local twoHands = #(res.replaced or {}) > 1 or #(res.with or {}) > 1
 		local text
 		-- a shield on or off on its own is "Shield block" / "No shield"; with weapon damage changing too it is
 		-- all one weapon swap (a two-hander for sword and board)
 		if shieldChange and math.abs(dps) < 0.05 and not twoHands then text = xw.shield and "Shield block" or "No shield block"
 		elseif shieldChange or twoHands or math.abs(dps) < 0.05 then text = "Weapon swap" end
-		list[#list + 1] = { key = "DPS", delta = dps, pct = gw, text = text }
+		list[#list + 1] = { key = "DPS", delta = dps, pct = weapon, text = text }
 	end
 	local sum = gw
 	for _, e in ipairs(Compare.StatDiff(res)) do
@@ -420,4 +445,6 @@ function Compare:Explain(link)
 	local parts = {}
 	for _, e in ipairs(Compare.Contributions(res)) do parts[#parts + 1] = (Compare.FormatStat(e)) .. " " .. GL.Pct(e.pct or 0) end
 	GL:Print("  " .. table.concat(parts, ", "))
+	local note = Compare.EffectNote(res)
+	if note then GL:Print(note) end
 end

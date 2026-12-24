@@ -228,7 +228,7 @@ function Model.Apply(s, x0, add, remove, weapons)
 	add("AP", c.apStr * str + c.apAgi * agi + catAgi * agi + (c.intAP or 0) * int + (d.AP or 0) + (s.inForm and (d.FAP or 0) or 0))
 	add("RAP", c.rapAgi * agi + (c.intRAP or 0) * int + (d.AP or 0) + (d.RAP or 0))
 	add("CRIT", c.critAgi * agi + (d.CRIT or 0))
-	add("RCRIT", c.critAgi * agi + (d.CRIT or 0))
+	add("RCRIT", c.critAgi * agi + (d.CRIT or 0) + (d.RCRIT or 0))
 	add("SCRIT", c.critInt * int + (d.CRIT or 0) + (d.SCRIT or 0))
 	add("DODGE", c.dodgeAgi * agi + (d.DODGE or 0))
 	add("ARMOR", 2 * agi + (d.ARMOR or 0))
@@ -265,7 +265,8 @@ function Model.Apply(s, x0, add, remove, weapons)
 		-- in cat or bear form the paw hits with the new weapon's damage per second at the form's speed
 		if s.inForm then
 			if weapons.mh ~= nil then
-				x.mh = GL.Character.Weapon(weapons.mh and { stats = { DPS = weapons.mh.dps } } or nil,
+				x.mh = GL.Character.Weapon(weapons.mh and { stats = { DPS = weapons.mh.dps, SPEED = weapons.mh.speed },
+					proc = weapons.mh.proc, enchantProc = weapons.mh.enchantProc, enchantDamage = weapons.mh.enchantDamage } or nil,
 					GL.Character.FORM_SPEED[s.spec.key], s.level)
 			end
 			x.oh = nil
@@ -307,7 +308,8 @@ local function MeleeTables(x, ctx, critY, dualWield, skill)
 	local missY = max(0, miss - hit)
 	local land = max(0, 100 - missY - dodge - parry) / 100
 	local Y = land * (1 + crit / 100 * ((critY or 2) - 1))
-	return { W = W, Y = Y, miss = miss, land = land, crit = crit, supp = supp }
+	return { W = W, Y = Y, miss = miss, land = land, whiteLand = max(0, 100 - missW - dodge - parry) / 100,
+		crit = crit, supp = supp }
 end
 
 local function SpellHit(x, ctx)
@@ -442,6 +444,8 @@ local function Healing(s, x, haste)
 end
 
 -- Raw size of each damage part (any unit; Calibrate turns them into shares).
+local function HasProc(w) return w and (w.proc or w.enchantProc) end
+
 function Model.Parts(s, x, ctx)
 	local spec, level = s.spec, s.level
 	local comps = Model.Comps(s)
@@ -455,8 +459,10 @@ function Model.Parts(s, x, ctx)
 	if comps.white or comps.yellow then
 		local mhDPS = mh and (mh.dps + wdmg / mh.speed) or 0
 		local white = (mhDPS + (x.AP or 0) / 14) * T.W * meleeHaste
+		if HasProc(mh) then out.mhHits = T.whiteLand * meleeHaste / mh.speed end
 		if dw then
 			local To = MeleeTables(x, ctx, spec.critY, true, Skill(x, x.oh))
+			if HasProc(x.oh) then out.ohHits = To.whiteLand * meleeHaste / x.oh.speed end
 			white = white + (x.oh.dps + wdmg / x.oh.speed + (x.AP or 0) / 14) * 0.5 * To.W * meleeHaste
 		end
 		out.white = white
@@ -470,6 +476,7 @@ function Model.Parts(s, x, ctx)
 		local TR = MeleeTables(x, ctx, spec.critY, false, Skill(x, r))
 		-- ranged attacks and wands roll the ranged table: physical hit lowers their miss, spell hit does nothing
 		local hitR = 1 - max(0, TR.miss - (x.HIT or 0) - (x.RHIT or 0)) / 100
+		if HasProc(r) then out.rangedHits = hitR * (isWand and spellHaste or meleeHaste) / r.speed end
 		if comps.ranged or comps.shots then
 			-- no bow, gun or crossbow: no shots at all (the first one is rated against a typical one of your level)
 			local hasBow = r and not isWand
@@ -592,28 +599,88 @@ function Model.Calibrate(s)
 		comps = { white = white, yellow = 1 - white }
 		s.comps = comps
 	end
-	local f = {}
+	local f, normal = {}, 0
 	for name, share in pairs(comps) do
 		local raw = parts[name] or 0
 		-- a part you have nothing for yet (no wand, no bow): scaled to a typical one of your level
 		if raw <= 0 then raw = parts[name .. "Ref"] or 1 end
 		f[name] = share / raw
+		if (parts[name] or 0) > 0 then normal = normal + share end
 	end
-	s.calib = { f = f, ctx = ctx, x0 = x0, parts0 = parts, weights = GL.Specs.Weights(s.spec, s.mode, s.class) }
+	s.calib = { f = f, ctx = ctx, x0 = x0, parts0 = parts, normal = max(1e-6, normal),
+		weights = GL.Specs.Weights(s.spec, s.mode, s.class) }
 	s.base = Model.Evaluate(s, x0)
 	return s.calib
 end
 
-function Model.Evaluate(s, x)
+-- Expected effects of landed auto attacks on each active hand. Special attacks and chains of procs
+-- need a rotation and are left out. A refresh replaces the previous effect on the same target.
+local function WeaponEffects(s, x, parts, cal)
+	local dps, _, melee, ranged = Model.AbsDPS(s, parts)
+	if not dps or dps <= 0 then return x, 0, 0 end
+	local hp, _, armor, k = Model.Creature(s.level)
+	local physical = k / (armor + k)
+	local fight = s.mode == "level" and hp / dps or 180
+	local damage, heal, bonus = 0, 0, {}
+	local function effect(p, speed, hits)
+		if not p then return end
+		local rate = hits * min(1, p.ppm * speed / 60)
+		if rate <= 0 then return end
+		damage = damage + rate * (p.damage or 0) * (p.physical and physical or 1)
+		heal = heal + rate * (p.heal or 0)
+		if p.mana then bonus.MP5 = (bonus.MP5 or 0) + rate * p.mana * 5 end
+		if p.swings and x.mh then
+			local t = MeleeTables(x, cal.ctx, s.spec.critY, x.oh ~= nil, Skill(x, x.mh))
+			local swing = (x.mh.dps + (x.AP or 0) / 14) * x.mh.speed + (x.WDMG or 0)
+			damage = damage + rate * p.swings * swing * t.W * physical
+		end
+		if p.interval then
+			for t = p.interval, min(fight, p.duration), p.interval do
+				local ticks = rate * (1 - t / fight) * math.exp(-rate * t)
+				damage = damage + ticks * (p.dot or 0)
+				heal = heal + ticks * (p.hot or 0)
+			end
+		end
+		if p.buff then
+			-- Average probability of an active buff, starting each fight without it.
+			local d = min(p.duration, fight)
+			local active = 1 - math.exp(-rate * d)
+			local uptime = (d - active / rate + (fight - d) * active) / fight
+			for key, v in pairs(p.buff) do bonus[key] = (bonus[key] or 0) + v * uptime end
+		end
+	end
+	local function hand(w, hits, share)
+		if not hits or share <= 0 then return end
+		effect(w.proc, w.speed, hits * share)
+		effect(w.enchantProc, w.speed, hits * share)
+	end
+	hand(x.mh, parts.mhHits, melee)
+	hand(x.oh, parts.ohHits, melee)
+	hand(x.ranged, parts.rangedHits, ranged)
+	if next(bonus) then x = Model.Apply(s, x, { { stats = bonus } }) end
+	return x, damage, heal
+end
+
+function Model.Evaluate(s, x, skipProcs)
 	local cal = Model.Calibrate(s)
 	local parts = Model.Parts(s, x, cal.ctx)
+	local original, procDPS, procHPS = x, 0, 0
+	if not skipProcs and (parts.mhHits or parts.ohHits or parts.rangedHits) then
+		x, procDPS, procHPS = WeaponEffects(s, x, parts, cal)
+		if x ~= original then parts = Model.Parts(s, x, cal.ctx) end
+	end
 	local dmg, heal = 0, 0
 	for name, factor in pairs(cal.f) do
 		dmg = dmg + factor * (parts[name] or 0)
 		if name == "heal" then heal = factor * (parts[name] or 0) end
 	end
-	-- healers: healing apart from the damage they do alone (wand, Smite) for the window's rows
-	return { dmg = max(1e-6, dmg), heal = heal, solo = dmg - heal, surv = Model.Survival(s, x, cal.ctx), sus = Model.Sustain(s, x, parts.healCost) }
+	-- Calibrate against the unbuffed base on both sides, including when a proc is already equipped.
+	if procDPS > 0 then
+		cal.abs = cal.abs or Model.AbsDPS(s, cal.parts0)
+		if cal.abs and cal.abs > 0 then dmg = dmg + procDPS * cal.normal / cal.abs end
+	end
+	return { dmg = max(1e-6, dmg), heal = heal, solo = dmg - heal, surv = Model.Survival(s, x, cal.ctx),
+		sus = Model.Sustain(s, x, parts.healCost), procDPS = procDPS, procHPS = procHPS, buffed = x ~= original and x or nil }
 end
 
 ---------------------------------------------------------------------------
@@ -668,15 +735,16 @@ function Model.AbsDPS(s, parts)
 		if wsum <= 0 then return nil end
 		table.sort(key)
 		-- a stand-in (melee for a missing bow) makes the detailed model's shares wrong for this character: mark it
-		return rate / wsum * present / wsum, table.concat(key, ",") .. (usedStand and "+stand" or "")
+		return rate / wsum * present / wsum, table.concat(key, ",") .. (usedStand and "+stand" or ""),
+			(share.white or 0) / wsum, ((share.ranged or 0) + (share.wand or 0)) / wsum
 	end
-	local dps, key = Total(stand)
+	local dps, key, meleeTime, rangedTime = Total(stand)
 	-- with a bow and a melee weapon, a hunter fights the faster way: the whole rotation with the bow, or melee
 	if has("ranged") and has("white") then
-		local melee, meleeKey = Total({ ranged = "white", shots = "white" })
-		if melee and (not dps or melee > dps) then dps, key = melee, meleeKey end
+		local melee, meleeKey, time = Total({ ranged = "white", shots = "white" })
+		if melee and (not dps or melee > dps) then return melee, meleeKey, time, 0 end
 	end
-	return dps, key
+	return dps, key, meleeTime, rangedTime
 end
 
 -- Enrage on solo pulls. A mob swings every two seconds, with a 5% chance to crit before defense.
@@ -709,14 +777,15 @@ function Model.LevelCycle(s, x, n)
 	local abs0, key0 = Model.AbsDPS(s, parts0)
 	if not abs0 then return nil end
 	local dps
+	if n.buffed then x = n.buffed end
 	if x == cal.x0 then
-		dps = abs0
+		dps = abs0 + n.procDPS
 	else
 		local parts = Model.Parts(s, x, cal.ctx)
 		local abs1, key1 = Model.AbsDPS(s, parts)
 		if not abs1 then return nil end
 		local same = key1 == key0 and not key0:find("+stand", 1, true)
-		dps = same and abs0 * n.dmg / s.base.dmg or abs1
+		dps = same and abs0 * n.dmg / cal.normal or (abs1 + n.procDPS)
 	end
 	local fight = hp / math.max(0.1, dps)
 
@@ -738,6 +807,7 @@ function Model.LevelCycle(s, x, n)
 		block = math.min(0.9, (x.BLOCK + def) / 100 * math.min(1, (x.BLOCKVAL or 0) / (mobDPS * 2)))
 	end
 	local hpLost = mobDPS * (1 - dr) * (1 - avoid) * (1 - block) * petTank * fight
+	hpLost = max(0, hpLost - n.procHPS * fight)
 
 	-- mana you spend: casting your filler for your spell share of the fight, or a share of that for hybrids
 	local manaSpent = 0
@@ -770,9 +840,9 @@ function Model.LevelCycle(s, x, n)
 end
 
 -- The change from your current gear to state x: total and per part, in percent.
-function Model.Gain(s, x)
+function Model.Gain(s, x, skipProcs)
 	local cal = Model.Calibrate(s)
-	local b, n, w = s.base, Model.Evaluate(s, x), cal.weights
+	local b, n, w = s.base, Model.Evaluate(s, x, skipProcs), cal.weights
 	local rd, rs, rm = n.dmg / b.dmg, n.surv / b.surv, n.sus / b.sus
 	local total = (rd ^ w.dmg) * (rs ^ w.surv) * (rm ^ w.sus)
 	local out = {

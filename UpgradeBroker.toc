@@ -15,6 +15,7 @@ Core.lua
 Data\Classes.lua
 Data\Specs.lua
 Data\Leveling.lua
+Data\WeaponEffects.lua
 Items.lua
 Character.lua
 Model.lua

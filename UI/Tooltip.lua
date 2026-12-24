@@ -55,7 +55,8 @@ local function Add(tip, res)
 	end
 	if res.perSlot then
 		for _, e in ipairs(res.perSlot) do
-			local name = e.replaced[1] and e.replaced[1].name or "Empty"
+			local it = e.replaced[1]
+			local name = it and (it.displayName or it.name) or "Empty"
 			tip:AddDoubleLine(Hex(C.dim) .. e.label .. ": " .. Hex(C.sec) .. name .. "|r",
 				Hex(e.gain.total < 0 and C.sec or T.GainColor(e.gain.total, res.reason == "later")) .. GL.Compare.PctText(res, e) .. "|r")
 		end
@@ -77,6 +78,8 @@ local function OnItem(tip, data)
 	local res = GL.Compare:Rate(link, who)
 	if not (res and res.ok and res.gain) then return end
 	Add(tip, res)
+	local note = GL.Compare.EffectNote(res)
+	if note then tip:AddLine(Hex(C.warn) .. note .. "|r") end
 end
 
 if TooltipDataProcessor and Enum and Enum.TooltipDataType then

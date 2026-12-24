@@ -285,7 +285,31 @@ try("every scanned item reads without an error", function()
 	assert(none == 0, none .. " recorded items read as nothing")
 end)
 
--- "Special effects are not counted" only for items that have one: every other Equip line is read as a stat.
+try("recorded weapon effects work even when the client omitted the proc line", function()
+	local supported, unknown, enchants = 0, 0, 0
+	for link in pairs(rec.items) do
+		local item = GL.Items.Get(link)
+		if item and item.classID == 2 then
+			local id = item.id
+			if item.proc then supported = supported + 1 elseif item.unrated then unknown = unknown + 1 end
+			if id == 267369 then assert(item.proc.damage == 49 and item.proc.ppm == 2.25) end
+			if id == 3854 or id == 7954 then assert(item.unrated and not item.proc) end
+			if id == 10623 then assert(item.proc.damage == 50 and item.unrated) end
+			if id == 6660 then assert(item.proc.hot == 13 and item.proc.interval == 2) end
+			if link:find("item:%d+:805:") then
+				local raw = Item(link).stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
+				assert(math.abs(item.stats.DPS - raw - 4 / item.stats.SPEED) < 1e-6)
+				enchants = enchants + 1
+			elseif link:find("item:%d+:803:") then
+				assert(item.enchantProc.ppm == 6 and item.displayName:find("Fiery Weapon"))
+				enchants = enchants + 1
+			end
+		end
+	end
+	print(("     %d weapons with measured procs, %d unmodeled, %d with Fiery Weapon or +4 damage"):format(supported, unknown, enchants))
+end)
+
+-- Every other Equip line is read as a stat.
 -- A new kind of line on the auction house shows up here first.
 local EFFECTS = { "^use:", "^chance on hit", "chance", "pierce", " against ", "^equip: increased [%a%- ]+ %+%d+%.?$",
 	"stealth", "swim", "movement speed", "breath", "fashion", "dying", "taken increased", "weapon damage",
