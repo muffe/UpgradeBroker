@@ -57,15 +57,10 @@ end
 function Model.Creature(level)
 	local t = GL.LevelingData and GL.LevelingData.creature[math.max(1, math.min(60, math.floor(level)))]
 	if t then return t[1], t[2], t[3], t[4] end
-	return 4365 * level / 60, 60 * level / 60, 3566 * level / 60, 400 + 85 * level
+	return 4365 * level / 60, 72.54 * level / 60, 3566 * level / 60, 400 + 85 * level
 end
 
--- Hotfix 2026-12-01, on the server (not in the game tables): outdoor enemies deal 20 % more damage, food
--- restores 25 % more health and water 25 % more mana.
-Model.OUTDOOR_DAMAGE = 1.2
-Model.FOOD_BONUS = 1.25
-
--- What food or water of your level restores per second.
+-- The last level requirement met.
 local function Band(list, level)
 	local v = list[1][2]
 	for _, e in ipairs(list) do if level >= e[1] then v = e[2] end end
@@ -77,10 +72,11 @@ function Model.SpellCoef(level)
 end
 -- A typical wand or ranged weapon of your level (for the first one you equip).
 function Model.RefRangedDPS(level) return max(3, 0.7 * level) end
--- The size of a hit you take: a mob of your level (ExpectedStat: 60.45 DPS at 60, 2 s swings) or a boss.
+-- The size of a hit you take: a mob of your level (2 s swings) or a boss.
 function Model.HitSize(ctx)
 	if ctx.attacker > 60 then return 1800 end
-	return max(10, 2 * 60.45 * (ctx.attacker / 60) ^ 1.4)
+	local _, dps = Model.Creature(ctx.attacker)
+	return 2 * dps
 end
 
 ---------------------------------------------------------------------------
@@ -144,6 +140,11 @@ function Model.Rotation(s, fight)
 		local scale = (1 + ramp + ramp * ramp) / 3
 		avg, coef = avg * scale, coef * scale
 	end
+	if filler == "Arcane Wrath" and s.conv and s.conv.eureka then
+		-- Average Eureka! over its two-minute cooldown on repeated pulls.
+		local bonus = 0.10 * 8 / 120
+		avg, coef, mana = avg * (1 + bonus), coef * (1 + bonus), mana * (1 - bonus)
+	end
 	local schools = (filler ~= spec.filler and { [Model.SPELL_SCHOOL[filler] or "SHADOW"] = 1 }) or spec.schools or { SHADOW = 1 }
 	local stats = s.stats or {}
 	local function SP(school) return stats["SP_" .. school] or 0 end
@@ -182,7 +183,7 @@ function Model.Rotation(s, fight)
 	end
 	manaSum = manaSum + mana / cast * left
 	for _, t in ipairs(terms) do t.base, t.coef = t.base / C, t.coef / C end
-	return { terms = terms, mana = manaSum / C, castShare = castShare, fight = fight }
+	return { terms = terms, mana = manaSum / C, castShare = castShare, fight = fight, filler = filler }
 end
 
 -- The rotation the model rates with (Calibrate settles the fight length for levelling).
@@ -352,8 +353,6 @@ local HAWK_LOG_BONUS = 1.20 * 1.02 -- Unleashed Fury and Focused Fire in the mea
 function Model.PetDPS(s, x, ctx)
 	local L = min(60, s.level)
 	local _, mobDPS = Model.Creature(L)
-	-- Our older ExpectedStat export predates the 20% increase used in the pet fits.
-	mobDPS = mobDPS * Model.OUTDOOR_DAMAGE
 	local c = s.conv or {}
 	if s.class == "WARLOCK" then
 		local spEff = max(x.SP_SHADOW or 0, x.SP_FIRE or 0)
@@ -379,6 +378,67 @@ function Model.PetDPS(s, x, ctx)
 		return dps
 	end
 	return 1
+end
+
+-- Heals per second on one target. Spend the time left between cooldowns on the main heal.
+-- The second return value is the share of base mana costs paid after discounts and refunds.
+local function Healing(s, x, haste)
+	local spec, level, talents = s.spec, s.level, s.talents or {}
+	local power = x.HEAL or 0
+	local crit = min(1, max(0, (x.SCRIT or 0) / 100))
+	local mult = 1 + crit * ((spec.critMult or 1.5) - 1)
+	local heals = type(spec.heal) == "table" and spec.heal or { spec.heal }
+	local base, mana, cast, coef
+	for _, name in ipairs(heals) do
+		base, mana, cast, coef = Model.SpellRank(name, level)
+		if base then break end
+	end
+	if not base then
+		return (1.4 * Model.SpellBase(level) + power * Model.SpellCoef(level) * 1.1) * mult * haste, 1
+	end
+	local main = base + coef * power
+	local extra, time, cost = 0, 1, 1
+	if s.class == "PALADIN" then
+		local oath = (talents["Oath of Light"] or 0) > 0 and 10 * level or 0
+		main = main + oath
+		cost = 1 - 0.70 * crit * min(5, talents.Illumination or 0) / 5
+		if (talents["Holy Shock"] or 0) > 0 and level >= 30 then
+			local shock, _, gcd, c = Model.SpellRank("Holy Shock", level)
+			extra = (shock + oath + c * power) * mult / 10
+			time = time - gcd / haste / 10
+			-- A 15 s Infusion covers the first 5 s after a Shock if either of the last two crit.
+			local uptime = crit + 0.5 * crit * (1 - crit)
+			local faster = max(1.5, cast - 0.5 * (talents["Infusion of Light"] or 0))
+			return extra + time * main * mult * haste * ((1 - uptime) / cast + uptime / faster), cost
+		end
+	elseif s.class == "PRIEST" then
+		local spent = 0
+		if (talents.Penance or 0) > 0 and level >= 30 then
+			local tick, price, channel, c = Model.SpellRank("Penance", level)
+			extra = 3 * (tick + c * power) * mult / 12
+			time, spent = time - channel / haste / 12, price / 12
+		end
+		if (talents["Soul Warding"] or 0) > 0 and level >= 6 then
+			local absorb, price, gcd, c = Model.SpellRank("Power Word: Shield", level)
+			-- One fully consumed shield per Weakened Soul. Absorbs cannot crit.
+			extra = extra + (absorb + c * power) / 15
+			time = time - gcd / haste / 15
+			local full = spent + price / 15 + time * haste * mana / cast
+			cost = 1 - 0.60 * (price / 15) / full
+		end
+	elseif s.class == "SHAMAN" then
+		local reduction = 0.1 * (talents.Purification or 0)
+		cast = max(1.5, cast - reduction)
+		cost = 1 - 0.02 * (talents["Tidal Focus"] or 0)
+		if (talents.Riptide or 0) > 0 and level >= 40 then
+			local tick, _, gcd, c = Model.SpellRank("Riptide", level)
+			local chain, _, chainCast, cc = Model.SpellRank("Chain Heal", level)
+			-- Rotate targets for all six ticks. Count only the boosted first hit of one Chain Heal.
+			extra = (6 * (tick + c * power) + 1.5 * (chain + cc * power) * mult) / 8
+			time = time - (gcd + chainCast - reduction) / haste / 8
+		end
+	end
+	return extra + time * main * mult * haste / cast, cost
 end
 
 -- Raw size of each damage part (any unit; Calibrate turns them into shares).
@@ -432,14 +492,18 @@ function Model.Parts(s, x, ctx)
 		local sum = 0
 		local rot = Model.Rot(s)
 		if rot then
-			for _, t in ipairs(rot.terms) do sum = sum + t.base + (x["SP_" .. t.school] or 0) * t.coef end
+			-- Arcane Wrath gains spell damage from the mana pool after the gear swap.
+			local manaSP = rot.filler == "Arcane Wrath" and 0.05 * (x.MANA or 0) or 0
+			for _, t in ipairs(rot.terms) do sum = sum + t.base + ((x["SP_" .. t.school] or 0) + manaSP) * t.coef end
 		else
 			local base, coef = Model.SpellBase(level), Model.SpellCoef(level) * (spec.hybridSP or 1)
 			for school, share in pairs(spec.schools or { SHADOW = 1 }) do
 				sum = sum + share * (base + (x["SP_" .. school] or 0) * coef)
 			end
 		end
-		sum = sum * (1 + Model.PenBonus(x.SPEN, level))
+		local subtlety = s.talents and s.talents["Arcane Subtlety"] or 0
+		local pen = (x.SPEN or 0) + (subtlety >= 2 and 15 or subtlety == 1 and 8 or 0)
+		sum = sum * (1 + Model.PenBonus(pen, level))
 		if spec.meleeSpells then
 			-- seals and Holy Strike roll the main hand's melee table, and their crits double (wowsims/forever
 			-- paladin/seal_of_righteousness.go, holy_strike.go; EV-0059, EV-0060)
@@ -448,18 +512,7 @@ function Model.Parts(s, x, ctx)
 			out.spell = sum * SpellHit(x, ctx) * (1 + (x.SCRIT or 0) / 100 * ((spec.critMult or 1.5) - 1)) * spellHaste
 		end
 	end
-	if comps.heal then
-		local base, coef
-		-- the heal: the best rank of the spec's heal, or of the first in its list that you have (Lesser Heal, Heal, Greater Heal)
-		local heals = type(spec.heal) == "table" and spec.heal or { spec.heal }
-		local avg, _, cast, c
-		for _, name in ipairs(heals) do
-			avg, _, cast, c = Model.SpellRank(name, level)
-			if avg then break end
-		end
-		if avg then base, coef = avg / cast, c / cast else base, coef = 1.4 * Model.SpellBase(level), Model.SpellCoef(level) * 1.1 end
-		out.heal = (base + (x.HEAL or 0) * coef) * (1 + (x.SCRIT or 0) / 100 * ((spec.critMult or 1.5) - 1)) * spellHaste
-	end
+	if comps.heal then out.heal, out.healCost = Healing(s, x, spellHaste) end
 	if comps.pet then out.pet = Model.PetDPS(s, x, ctx) end
 	return out
 end
@@ -489,16 +542,21 @@ end
 -- Mana per fight. Levelling: you drink every few pulls, so a quarter of the pool goes to each fight, plus
 -- what you regenerate while fighting and while walking to the next mob. Endgame: one long fight on the
 -- whole pool. Warlocks Life Tap, so part of their health counts as mana.
-function Model.Sustain(s, x)
+-- Mana Tide Totem: four ticks less the cost to drop it, once in a three-minute fight.
+local MANA_TIDE = { { 25, 4 * 110 - 10 }, { 38, 4 * 166 - 20 }, { 48, 4 * 246 - 30 }, { 58, 4 * 363 - 60 } }
+function Model.Sustain(s, x, healCost)
 	if not GL.Classes.stats[s.class].mana then return 1 end
 	local pool = (x.MANA or 0) + (s.spec.lifeTap and (x.HP or 0) * GL.Specs.LIFE_TAP_SHARE or 0)
 	local mana
 	if s.mode == "endgame" then
 		mana = pool + (x.REGEN_IC or 0) * 180
+		if s.spec.role == "healer" and s.level >= 25 and s.talents and (s.talents["Mana Tide Totem"] or 0) > 0 then
+			mana = mana + Band(MANA_TIDE, s.level)
+		end
 	else
 		mana = pool / 4 + (x.REGEN_IC or 0) * 25 + (x.REGEN_OOC or 0) * 20
 	end
-	return max(1, mana)
+	return max(1, mana) / (healCost or 1)
 end
 
 ---------------------------------------------------------------------------
@@ -524,6 +582,16 @@ function Model.Calibrate(s)
 	end
 	local parts = Model.Parts(s, x0, ctx)
 	local comps = Model.Comps(s)
+	if s.spec.key == "ARMS" and s.level >= 40 and (s.talents and s.talents["Mortal Strike"] or 0) > 0
+		and parts.white > 0 then
+		-- The original shares include a 100% Mortal Strike. Add half a normalized strike per
+		-- six seconds, then freeze the new shares for both weapons in every comparison.
+		local dps = parts.white / comps.white
+		local bonus = 0.5 * parts.yellow / 6
+		local white = parts.white / (dps + bonus)
+		comps = { white = white, yellow = 1 - white }
+		s.comps = comps
+	end
 	local f = {}
 	for name, share in pairs(comps) do
 		local raw = parts[name] or 0
@@ -545,7 +613,7 @@ function Model.Evaluate(s, x)
 		if name == "heal" then heal = factor * (parts[name] or 0) end
 	end
 	-- healers: healing apart from the damage they do alone (wand, Smite) for the window's rows
-	return { dmg = max(1e-6, dmg), heal = heal, solo = dmg - heal, surv = Model.Survival(s, x, cal.ctx), sus = Model.Sustain(s, x) }
+	return { dmg = max(1e-6, dmg), heal = heal, solo = dmg - heal, surv = Model.Survival(s, x, cal.ctx), sus = Model.Sustain(s, x, parts.healCost) }
 end
 
 ---------------------------------------------------------------------------
@@ -611,10 +679,26 @@ function Model.AbsDPS(s, parts)
 	return dps, key
 end
 
+-- Enrage on solo pulls. A mob swings every two seconds, with a 5% chance to crit before defense.
+-- Estimate the chance of either buff at each swing, then use steady uptime past 12 seconds.
+local function Enrage(rank, fight, avoid, defense)
+	local crit = min(1 - avoid, max(0, 0.05 - defense * 0.0004))
+	local proc = crit + 0.30 * (1 - avoid - crit)
+	local bonus = 0
+	for swings = 1, 6 do
+		local left = fight - swings * 2
+		if left <= 0 then break end
+		local active = 1 - (1 - proc) ^ swings
+		local strong = 1 - (1 - crit) ^ swings
+		local seconds = swings == 6 and left or min(2, left)
+		bonus = bonus + seconds * (0.02 * active + 0.03 * strong)
+	end
+	return 1 + rank * bonus / fight
+end
+
 function Model.LevelCycle(s, x, n)
 	local L = s.level
 	local hp, mobDPS, mobArmor, armorK = Model.Creature(L)
-	mobDPS = mobDPS * Model.OUTDOOR_DAMAGE
 	local cal = s.calib
 	local spec = s.spec
 	local filler = Model.Filler(s)
@@ -642,6 +726,11 @@ function Model.LevelCycle(s, x, n)
 	-- defense you add lowers the mob's hit chance and raises dodge and parry (0.04 % each per point)
 	local def = ((x.DEF or 0) - (s.stats.DEF or 0)) * 0.04
 	local avoid = math.min(0.9, (5 + def + (x.DODGE or 0) + def + ((x.PARRY or 0) > 0 and (x.PARRY + def) or 0)) / 100)
+	local enrage = s.class == "WARRIOR" and s.talents and s.talents.Enrage or 0
+	if enrage > 0 then
+		dps = dps * Enrage(enrage, fight, avoid, x.DEF or 0)
+		fight = hp / math.max(0.1, dps)
+	end
 	-- a pet holds the mob from level 10 (voidwalker, hunter pet)
 	local petTank = (spec.petTank and L >= 10) and spec.petTank or 1
 	local block = 0
@@ -663,8 +752,8 @@ function Model.LevelCycle(s, x, n)
 		manaSpent = math.max(0, manaSpent - (x.REGEN_IC or 0) * fight - (x.REGEN_OOC or 0) * Model.TRAVEL)
 	end
 
-	local food = Band(GL.LevelingData.food, L) * Model.FOOD_BONUS
-	local drink = Band(GL.LevelingData.drink, L) * Model.FOOD_BONUS
+	local food = Band(GL.LevelingData.food, L)
+	local drink = Band(GL.LevelingData.drink, L)
 	local rest
 	if spec.lifeTap then
 		-- Life Tap turns health into mana, not back: health needs food, the total needs both

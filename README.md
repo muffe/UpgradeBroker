@@ -26,7 +26,7 @@ Each item gets one percentage showing how much stronger the character gets.
 
 - **Leveling:** Mostly more kills per hour from a kill cycle (fighting, walking, eating and drinking, sitting down) built on WoW Forever game data (mob health and damage per level, food and water, main spell ranks), plus a small share for survival.
 - **Raiding:** Damage on a boss three levels above you, or healing for healers. Combat rules come from [wowsims/forever](https://github.com/wowsims/forever).
-- **Not counted:** Use effects, procs, and set bonuses. Casters count only their main spell.
+- **Not counted:** Item use effects, item procs, and set bonuses. Spell rotations are estimates.
 
 See [docs/leveling-model.md](docs/leveling-model.md) for the leveling math and data sources.
 

@@ -14,7 +14,7 @@ stops  = 3 s x (health lost / max health + mana spent / max mana)
 gain   = (time per kill before / after) x (effective health after / before) ^ 0.05 - 1
 ```
 
-- **health lost** = mob DPS x 1.2 (outdoor enemies, hotfix 2026-12-01) x (1 - your armor reduction) x (1 - avoidance) x pet share x fight.
+- **health lost** = mob DPS x (1 - your armor reduction) x (1 - avoidance) x pet share x fight.
 - **mana spent** = mana per second of casting your rotation x share of the fight spent casting x fight, minus
   regeneration while fighting and while walking.
 - **your damage per second** in absolute numbers comes from the part with a real size (auto attacks, auto shot or
@@ -29,9 +29,9 @@ gain   = (time per kill before / after) x (effective health after / before) ^ 0.
 
 | Input | Value | Source |
 |---|---|---|
-| Mob health, DPS before armor, armor, armor constant, levels 1-60 | e.g. level 35: 1586 HP, 28.26 DPS, 1387 armor, 3375 | `ExpectedStat` (ContentSetID 0), wago.tools build 1.60.1.71139 (2026-11-25, unchanged since 71037). Multiply the exported DPS by 1.2 to match the December creature table in WoWSims |
+| Mob health, DPS before armor, armor, armor constant, levels 1-60 | e.g. level 35: 1586 HP, 33.91 DPS, 1387 armor, 3375 | `ExpectedStat` (ContentSetID 0), wago.tools build 1.60.1.71619 (2026-12-22). The table includes the December 1 damage increase |
 | Armor reduction | armor / (armor + 400 + 85 x level) | `ExpectedStat.ArmorConstant` (same numbers) |
-| Food and water per second by required level | e.g. level 35: 46.4 HP/s, 66.4 mana/s, then x 1.25 | ItemEffect + SpellEffect auras 84/85, wago.tools; same totals as Classic Era. The 2026-12-01 hotfix adds 25 % on the server |
+| Food and water per second by required level | e.g. level 35 gives 58 HP/s and 83 mana/s | SpellEffect auras 84/85 include the December 1 increase, rounded per rank |
 | Filler rank per level: base damage, mana, cast time, spell power coefficient | e.g. Shadow Bolt at 35: 84 dmg, 160 mana, 3.0 s, 0.857 | SpellLevels, SpellPower, SpellCastTimes, SpellEffect, wago.tools. Forever cut base damage of most fillers to 50-90 % of Classic Era (Shadow Bolt 84 vs 160 at 35) |
 | Damage over time per level: ticks, duration, spell damage coefficient, mana, cast time | e.g. level 38: Corruption 6 x 28 over 18 s, 120 % (20 % a tick), 160 mana, 2 s cast; Bane of Agony 12 x 21 over 24 s, 160 %, 130 mana; Immolate 64 + 5 x 19 over 15 s, 20 % + 65 % | SpellEffect (periodic auras), SpellDuration, SpellPower, SpellCastTimes, wago.tools. Ticks can crit (wowsims/forever `warlock/corruption.go`) |
 | Spirit mana regeneration | 6.25 + Spirit / 8 per second | wowsims/forever `sim/core/mana.go` (no level term); the game's own value is used when the client reports it |
@@ -47,7 +47,7 @@ Generator: `tools/gen_leveling.py` (CSV exports from wago.tools).
 
 ## December 2026 adjustments
 
-Checked against [Blizzard’s hotfixes through December 11](https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-december-11-2026)
+Checked against [Blizzard’s hotfixes through December 18](https://worldofwarcraft.blizzard.com/en-us/news/24315281/wow-forever-hotfixes-december-18-2026)
 and [WoWSims on December 13](https://github.com/wowsims/forever/tree/5bb3c7237b5ddb832b63d5a63fc9817455062b92/sim).
 
 - Call of Thunder halves the mana cost of Lightning Bolt. Other spells in the rotation keep their own costs.
@@ -60,7 +60,31 @@ and [WoWSims on December 13](https://github.com/wowsims/forever/tree/5bb3c7237b5
   use 12.5 % of creature DPS plus one DPS per 112 inherited attack power. Divide by 1.20 x 1.02 to remove the talents present in the logs.
   The fit is an estimate based on December 4 logs. Blizzard corrected hawk damage again on December 8 without publishing a coefficient.
 
-The model does not simulate pet health, stacking debuffs such as Shadow Weaving, absorbs, or individual raid encounters.
+### December 14 to 18
+
+Spell amounts, coefficients and talent IDs come from build 1.60.1.71619. The following estimates describe
+how often each ability contributes. They apply when the character has the relevant talent.
+
+- Arms adds the extra 50 % of a normalized Mortal Strike every 6 s to the existing special attack share.
+  Both weapons use the same calibration. Rage shortages and Spearing Strike are outside the model.
+- Enrage starts inactive on each solo pull. Each 2 s swing can trigger the weaker bonus on a landed hit
+  (30 %) or the stronger one on a crit (5 % base crit before defense). The estimate gives the stronger
+  bonus priority for all 12 s and ignores incoming hits when attacking a raid boss from behind.
+- Arcane Wrath adds 5 % of maximum mana as spell damage. Gnome mages average Eureka! over 8 s in 120.
+  Arcane Subtlety contributes 8 or 15 spell penetration before gear. Fireball and Arcane Wrath use the new ranks.
+- Holy paladins cast Holy Shock every 10 s and fill with Holy Light on the Oath of Light target.
+  Infusion covers 15 s after a Shock crit. Illumination refunds 70 % of base cost on a crit with a
+  20 % chance per rank. Flash of Light and Light's Vigil are outside this rotation.
+- Priests channel three Penance ticks every 12 s. With Soul Warding they use one fully consumed
+  Power Word: Shield per 15 s at 40 % of base cost. The absorb cannot crit.
+- Restoration shamans rotate Riptide targets every 8 s so all six ticks land. One Chain Heal per Riptide
+  counts the boosted first target only. Healing Wave fills the remaining time. Purification shortens
+  both casts by 0.1 s per rank. One Mana Tide in a 180 s raid fight returns four ticks less the totem cost.
+- Mana for healers is the pool and regeneration divided by the fraction of base costs paid.
+  Fixed discounts such as Tidal Focus (2 % per rank) cancel in a relative comparison. Crit-dependent
+  refunds and changes to the mix of spells can change an item's score.
+
+The model omits overhealing, pet health, stacking debuffs such as Shadow Weaving, and individual raid encounters.
 
 ## Estimates (no source found)
 

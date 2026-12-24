@@ -17,7 +17,7 @@ GL.InfoText = {
 		},
 		{
 			heading = "Where numbers come from",
-			body = "- Game data: WoW Forever mob health, damage, and armor (1 to 60), food, water, and your main spell.\n- Simulator: wowsims/forever combat rules (miss, dodge, glancing blows, crit, hit).\n- Character sheet: your stats, talents, and current gear.\n- Estimates: 8 s walking, 3 s sitting, pets taking 65% of hits, 5% survival share (20% for tanks), and hybrid mana use.",
+			body = "- Game data: WoW Forever mob health, damage, and armor (1 to 60), food, water, and spell ranks.\n- Simulator: wowsims/forever combat rules (miss, dodge, glancing blows, crit, hit).\n- Character sheet: your stats, talents, and current gear.\n- Estimates: 8 s walking, 3 s sitting, pets taking 65% of hits, 5% survival share (20% for tanks), and hybrid mana use.",
 		},
 		{
 			heading = "Reading the breakdown",
@@ -25,7 +25,7 @@ GL.InfoText = {
 		},
 		{
 			heading = "What is not counted",
-			body = "- Use effects, procs (\"Chance on hit\"), and set bonuses.\n- Damage over time spells. Casters count only their main spell, so those classes may see longer fights.\nGood to know:\n- Stamina scores low while leveling. You eat back lost health anyway, so it mostly saves stops and helps on bad pulls.\n- Spell damage scores high because Blizzard lowered base spell damage.",
+			body = "- Item use effects, item procs and set bonuses.\n- Overhealing and individual boss mechanics. Spell rotations are estimates.\nGood to know:\n- Stamina scores low while leveling. You eat back lost health anyway, so it mostly saves stops and helps on bad pulls.\n- Spell damage scores high because Blizzard lowered base spell damage.",
 		},
 	},
 }

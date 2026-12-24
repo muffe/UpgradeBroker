@@ -351,6 +351,28 @@ local fast = T.Item("2h-fast", { name = "Fast", equipLoc = "INVTYPE_2HWEAPON", c
 	stats = { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 60 }, lines = { { leftText = "", rightText = "Speed 2.90" } } })
 local rSlow, rFast = rate(slow), rate(fast)
 check("arms 60: a slow two-hander beats a fast one of the same dps", rSlow.gain.total > rFast.gain.total + 1, pct(rSlow) .. " vs " .. pct(rFast))
+do
+	talents({ ["Mortal Strike"] = 1 })
+	local slowMS, fastMS = rate(slow), rate(fast)
+	local p = slowMS.snap.calib.parts0
+	local expected = p.white / (p.white / 0.5 + 0.5 * p.yellow / 6)
+	check("Mortal Strike adds half a normalized hit per six seconds without changing untalented Arms",
+		math.abs(slowMS.snap.comps.white - expected) < 1e-8 and rSlow.snap.comps.white == 0.5)
+	check("Mortal Strike increases the advantage of the slower weapon",
+		slowMS.gain.total - fastMS.gain.total > rSlow.gain.total - rFast.gain.total)
+	GL.cdb.spec, GL.cdb.mode = "FURY", "level"
+	talents(nil)
+	local plain = rate(slow).gain.cycle0
+	talents({ Enrage = 5 })
+	local angry = rate(slow).gain.cycle0
+	check("Enrage shortens solo fights and accounts for time before the first hit",
+		angry.fight < plain.fight and angry.dps < plain.dps * 1.25)
+	GL.cdb.mode = "endgame"
+	local raid = rate(slow).gain.total
+	talents(nil)
+	check("Fury attacking from behind gets no Enrage from boss swings", raid == rate(slow).gain.total)
+	GL.cdb.spec = "ARMS"
+end
 -- weapon skill counts for its own weapon type only
 local axeSkill = neck("n-axes", {}, { "Equip: Increased Two-Handed Axes +5." })
 local swordSkill = neck("n-swords", {}, { "Equip: Increased Two-Handed Swords +5." })
@@ -458,14 +480,17 @@ do
 	check("hunter: only ranged and shared hit reach the pet", pet(ranged.stats) == pet({ HIT = 1 })
 		and pet(ranged.stats) > pet({}) and pet(melee.stats) == pet({}))
 	local _, mob = GL.Model.Creature(40)
+	check("December creature damage is included once", math.abs(mob - 39.1027) < 0.0001
+		and GL.Model.HitSize({ attacker = 40 }) == 2 * mob)
+	check("vendor rates use rounded game values", GL.LevelingData.food[1][2] == 4.2 and GL.LevelingData.drink[1][2] == 10.6)
 	local hunter = { level = 40, class = "HUNTER", conv = {} }
 	local x = { HIT = 5, EXP = 5, RAP = 560, mh = { dps = 10 } }
 	local base = GL.Model.PetDPS(hunter, x, ctxh)
-	check("pet swings use current creature damage and the pet scaling aura", math.abs(base - (1.25 * mob * 1.2 + 4) * 0.83) < 0.001)
+	check("pet swings use current creature damage and the pet scaling aura", math.abs(base - (1.25 * mob + 4) * 0.83) < 0.001)
 	hunter.conv.hawk = true
 	local hawks = GL.Model.PetDPS(hunter, x, ctxh) - base
 	check("hawks: ranged AP plus main hand, separate from the pet scaling aura",
-		math.abs(hawks - 3 * (0.125 * mob * 1.2 + 5) / (1.20 * 1.02)) < 0.001)
+		math.abs(hawks - 3 * (0.125 * mob + 5) / (1.20 * 1.02)) < 0.001)
 end
 
 do
@@ -503,6 +528,78 @@ GL.cdb.spec = "ARCANE"
 local arcN = neck("n-arc", {}, { "Equip: Increases damage done by Arcane spells and effects by up to 10." })
 local frostN = neck("n-frost", {}, { "Equip: Increases damage done by Frost spells and effects by up to 10." })
 check("arcane mage 40: Arcane Wrath, arcane damage beats frost damage", rate(arcN).gain.total > 2 * math.max(0, rate(frostN).gain.total), pct(rate(arcN)) .. " vs " .. pct(rate(frostN)))
+do
+	local plain = rate(pen)
+	check("December mage ranks use current base damage", GL.Model.SpellRank("Fireball", 60) == 510
+		and GL.Model.SpellRank("Arcane Wrath", 60) == 537)
+	talents({ ["Arcane Subtlety"] = 2 })
+	local subtle = rate(pen)
+	check("Arcane Subtlety adds 15 penetration before the item", subtle.gain.total < plain.gain.total
+		and math.abs(subtle.snap.calib.parts0.spell / plain.snap.calib.parts0.spell - 1 - GL.Model.PenBonus(15, 40)) < 1e-8)
+	local old = UnitRace
+	UnitRace = function() return "Gnom", "Gnome" end
+	local gnome = rate(pen)
+	UnitRace = old
+	check("Eureka raises Arcane Wrath damage and lowers mana use",
+		gnome.snap.calib.parts0.spell > subtle.snap.calib.parts0.spell and gnome.snap.rot.mana < subtle.snap.rot.mana)
+	talents(nil)
+	check("Arcane Wrath gains damage from maximum mana", rate(neck("n-mana", { ITEM_MOD_MANA_SHORT = 200 })).gain.dmg > 0)
+end
+
+do
+	local M = GL.Model
+	local function healer(class, key, t)
+		T.Reset({ level = 60, class = class, className = CLASSNAMES[class], stats = { 80, 90, 120, 230, 180 },
+			hp = 3000, mana = 5500, regen = 30, regenIC = 10, heal = 300, scrit = 10, armor = 3000 })
+		GL.cdb.spec, GL.cdb.mode = key, "endgame"
+		talents(t)
+		return rate(main[4]).snap
+	end
+	local crit = neck("n-crit-heal", { ITEM_MOD_CRIT_SPELL_RATING_SHORT = 14 })
+	local mp5 = neck("n-mp5-heal", { ITEM_MOD_MANA_REGENERATION_SHORT = 3 })
+	healer("PALADIN", "HOLY")
+	local plain = rate(crit).gain
+	local si, traits = C_SpecializationInfo, C_Traits
+	C_SpecializationInfo = { GetCombatConfigIDForSpecGroup = function() return 1 end }
+	C_Traits = {
+		GetConfigInfo = function() return { treeIDs = { 1 } } end, GetTreeNodes = function() return { 1 } end,
+		GetNodeInfo = function() return { activeRank = 5, entryIDs = { 1 } } end,
+		GetEntryInfo = function() return { definitionID = 134824 } end,
+		GetDefinitionInfo = function() return { spellID = 20210, overrideName = "Illumination (localized)" } end,
+	}
+	local localized = rate(crit).gain
+	C_SpecializationInfo, C_Traits = si, traits
+	talents({ Illumination = 5 })
+	local refund, regen = rate(crit).gain, rate(mp5).gain
+	check("Illumination uses the same rank on localized clients", localized.sus == refund.sus)
+	check("Illumination refunds 70% of base mana on critical heals",
+		math.abs(refund.sus - (0.93 / 0.923 - 1) * 100) < 1e-8 and plain.sus == 0)
+	check("Holy 60: 1% spell crit overtakes 3 mp5 with Illumination", plain.total < regen.total and refund.total > regen.total)
+	local shock = healer("PALADIN", "HOLY", { ["Holy Shock"] = 1, ["Oath of Light"] = 1 })
+	local light, _, cast, c = M.SpellRank("Holy Light", 60)
+	local hps = ((768 + 600 + 0.429 * 300) / 10 + 0.85 * (light + 600 + c * 300) / cast) * 1.05
+	check("Holy Shock and Holy Light both get Oath of Light", math.abs(shock.calib.parts0.heal - hps) < 1e-6)
+	talents({ ["Holy Shock"] = 1, ["Infusion of Light"] = 2 })
+	check("Infusion makes crit speed up Holy Light", rate(crit).gain.heal > plain.heal)
+	local disc = healer("PRIEST", "DISC", { Penance = 1, ["Soul Warding"] = 1 })
+	local heal, price, seconds, k = M.SpellRank("Greater Heal", 60)
+	local left = 1 - 2 / 12 - 1.5 / 15
+	local direct = (850 + 0.19 * 300) * 3 / 12 + left * (heal + k * 300) / seconds
+	check("Penance heals three times and shields absorb without critting",
+		math.abs(disc.calib.parts0.heal - direct * 1.05 - (928 + 30) / 15) < 1e-6)
+	local spent = 385 / 12 + 500 / 15 + left * price / seconds
+	check("Soul Warding saves 60% of only the shield cost", math.abs(disc.base.sus - 7300 * spent / (spent - 300 / 15)) < 1e-6)
+	local shaman = healer("SHAMAN", "RESTO", { Riptide = 1, Purification = 5, ["Tidal Focus"] = 5, ["Mana Tide Totem"] = 1 })
+	local wave, _, duration, coeff = M.SpellRank("Healing Wave", 60)
+	local burst = 6 * (161 + 0.2 * 300) + 1.5 * (506 + 0.714 * 300) * 1.05
+	local filler = (wave + coeff * 300) * 1.05 / (duration - 0.5)
+	check("Riptide gets six ticks and boosts Chain Heal every eight seconds",
+		math.abs(shaman.calib.parts0.heal - (burst + 4.5 * filler) / 8) < 1e-6)
+	check("Tidal Focus and one net Mana Tide per raid fight", math.abs(shaman.base.sus - (7300 + 4 * 363 - 60) / 0.9) < 1e-6)
+	check("talented spells respect their first rank", not M.SpellRank("Penance", 29) and not M.SpellRank("Riptide", 39)
+		and not M.SpellRank("Holy Shock", 29))
+	talents(nil)
+end
 
 -- endgame tanks: defense also lowers a boss's crits
 T.Reset({ level = 60, class = "WARRIOR", className = "Warrior", stats = { 200, 100, 300, 30, 60 }, hp = 6000, ap = 600, crit = 8, armor = 8000, dodge = 10, parry = 10, block = 10, blockval = 100 })

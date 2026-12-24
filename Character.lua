@@ -115,6 +115,13 @@ end
 
 -- Your talents by name: { ["Careful Aim"] = 3 }. WoW Forever keeps them as traits; older clients have
 -- GetTalentInfo. Empty when the client can't say (then no talent counts).
+-- TraitDefinition spell IDs keep the model's talent keys stable on localized clients.
+local TALENT_KEYS = {
+	[12294] = "Mortal Strike", [12317] = "Enrage", [11210] = "Arcane Subtlety",
+	[20210] = "Illumination", [1311606] = "Holy Shock", [1328548] = "Oath of Light", [426065] = "Infusion of Light",
+	[402174] = "Penance", [402000] = "Soul Warding", [408521] = "Riptide",
+	[16178] = "Purification", [16179] = "Tidal Focus", [16190] = "Mana Tide Totem",
+}
 local function TraitTalents(out)
 	local SI, TR = C_SpecializationInfo, C_Traits
 	if not (SI and TR and SI.GetCombatConfigIDForSpecGroup and TR.GetConfigInfo and TR.GetTreeNodes and TR.GetNodeInfo
@@ -130,7 +137,7 @@ local function TraitTalents(out)
 				local entryID = node and (node.activeEntry and node.activeEntry.entryID or (node.entryIDs and node.entryIDs[1]))
 				local entry = rank > 0 and entryID and TR.GetEntryInfo(configID, entryID)
 				local def = entry and entry.definitionID and TR.GetDefinitionInfo(entry.definitionID)
-				local name = def and ((def.spellID and spellName and spellName(def.spellID)) or def.overrideName)
+				local name = def and (TALENT_KEYS[def.spellID] or (def.spellID and spellName and spellName(def.spellID)) or def.overrideName)
 				if name then out[name] = math.max(out[name] or 0, rank) end
 			end
 		end
@@ -260,6 +267,8 @@ function Character:Build()
 	-- what one more point of a primary stat gives you now
 	local conv = {}
 	s.conv = conv
+	local _, race = Call(UnitRace, "player")
+	conv.eureka = race == "Gnome" and class == "MAGE" or nil
 	local agiCrit = Call(GetCritChanceFromAgility, "player")
 	local intCrit = Call(GetSpellCritChanceFromIntellect, "player")
 	local scale = GL.Classes.CritScale(level)
